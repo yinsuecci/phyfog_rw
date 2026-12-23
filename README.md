@@ -123,4 +123,8 @@ GitHub：[github.com/yinsuecci/phyfog_rw](https://github.com/yinsuecci/phyfog_rw
 
 ## 许可证
 
-本项目仅供学习与对战娱乐使用。
+Copyright (c) 2026 yinsuecci
+
+本项目的原创代码采用 [GNU 通用公共许可证第 3 版](LICENSE)（仅限第 3 版，`GPL-3.0-only`）。
+
+`node_modules/` 中的依赖、`ngrok.exe` 等第三方组件仍遵循各自的许可条款。
