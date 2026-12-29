@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PhyFog Radiant War</string>
+    <string name="title_activity_main">PhyFog Radiant War</string>
+    <string name="package_name">top.udclass.phyfog</string>
+    <string name="custom_url_scheme">top.udclass.phyfog</string>
+</resources>

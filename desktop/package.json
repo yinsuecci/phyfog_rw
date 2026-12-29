@@ -1,0 +1,17 @@
+{
+  "name": "phyfog-desktop",
+  "version": "1.1.0",
+  "description": "PhyFog Radiant War — Windows client for TapTap PC",
+  "main": "main.js",
+  "author": "PhyFog",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "sync": "node scripts/sync-www.js",
+    "dev": "npm run sync && electron .",
+    "pack:win": "npm run sync && electron-builder --win dir && node scripts/pack-zip.js"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  }
+}

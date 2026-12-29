@@ -179,3 +179,32 @@ git config --global https.proxy http://127.0.0.1:7890
 | 服务器无 .git | 在服务器执行 `server-init.sh` |
 | push 要密码 | 配置 GitHub Personal Access Token 或 SSH key |
 | 网站能开但联机断 | 确认 Nginx 已配置 WebSocket 升级头 |
+| **502 Bad Gateway** | Nginx 正常但 Node 未运行。SSH 登录后执行：`pm2 logs phyfog --lines 40` 看报错；常见为缺少 `db.js` 等文件或未 `npm install`。修复后：`cd /var/www/phyfog && npm install --production && pm2 restart phyfog` |
+
+---
+
+## Windows / TapTap PC 客户端
+
+Electron 纯净包说明见 [`desktop/README.md`](desktop/README.md)。
+
+```powershell
+cd desktop
+npm install
+npm run pack:win
+```
+
+上传 `desktop/dist/PhyFog-Windows-v1.1.0.zip` 到开发者中心「PC 包体管理」，启动项填 `PhyFog Radiant War.exe`。
+
+---
+
+## Android APK
+
+Capacitor 打包说明见 [`mobile/README.md`](mobile/README.md)。
+
+```powershell
+cd mobile
+npm install
+npm run build:apk
+```
+
+产出：`mobile/dist/PhyFog-Android-debug.apk`（调试签名）。上架 TapTap 请用 Android Studio 打 **Release + 自有 keystore**，并勾选 arm64-v8a。

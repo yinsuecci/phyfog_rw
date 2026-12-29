@@ -1,0 +1,15 @@
+{
+  "appId": "top.udclass.phyfog",
+  "appName": "PhyFog Radiant War",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "rw.udclass.top",
+      "https://rw.udclass.top"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

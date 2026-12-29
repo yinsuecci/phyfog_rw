@@ -4,6 +4,11 @@
 
  */
 
+import { DEFAULT_SIMULATION_SETTINGS } from './constants.js';
+import { SIM_OPTIC_TYPES } from './simulationOptics.js';
+import { migrateMirrorTangentToFace } from './mirrorUtils.js';
+import { normalizeMediumDistribution } from './mediumOptics.js';
+
 
 
 const TEAM_PALETTE = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7', '#ec4899'];
@@ -136,7 +141,39 @@ export function normalizeMapData(raw) {
 
   };
 
+  const physicsMode = settings.physicsMode === 'simulation' ? 'simulation' : 'classic';
+  const simRaw = settings.simulationSettings || data.simulationSettings || {};
+  const simulationSettings = {
+    beamSpreadDeg: Math.max(5, Math.min(30, Number(simRaw.beamSpreadDeg ?? DEFAULT_SIMULATION_SETTINGS.beamSpreadDeg))),
+    showNormals: !!simRaw.showNormals,
+    showFoci: simRaw.showFoci !== false,
+    rayCount: Math.max(5, Math.min(31, Number(simRaw.rayCount ?? DEFAULT_SIMULATION_SETTINGS.rayCount))),
+  };
 
+  const simOptics = [];
+  const pushSimOptic = (el) => {
+    if (!el?.type || !SIM_OPTIC_TYPES.has(el.type)) return;
+    const x1 = Number(el.x1);
+    const y1 = Number(el.y1);
+    const x2 = Number(el.x2);
+    const y2 = Number(el.y2);
+    if (![x1, y1, x2, y2].every(Number.isFinite)) return;
+    if (x1 === x2 && y1 === y2) return;
+    const copy = {
+      id: el.id || `sim_${simOptics.length + 1}`,
+      type: el.type,
+      x1, y1, x2, y2,
+      focal: el.focal != null ? Number(el.focal) : undefined,
+    };
+    if (el.uvGrade) copy.uvGrade = true;
+    simOptics.push(copy);
+  };
+  (data.simOptics || []).forEach(pushSimOptic);
+
+  const mediumDistribution = normalizeMediumDistribution(
+    data.mediumDistribution || settings.mediumDistribution,
+    gridSize,
+  );
 
   const elements = [];
 
@@ -166,7 +203,14 @@ export function normalizeMapData(raw) {
 
     const copy = { ...el, type: el.type, x, y };
 
-    if (copy.type === 'mirror') copy.angle = Number(copy.angle ?? 45);
+    if (copy.type === 'mirror') copy.angle = Number(copy.angle ?? 0);
+
+    if (copy.type === 'mirror' && physicsMode === 'classic') {
+      const ver = parseFloat(String(data.version || '1.3'));
+      if (ver < 1.4) {
+        copy.angle = migrateMirrorTangentToFace(copy.angle);
+      }
+    }
 
     if (copy.type === 'lens') copy.focal = Number(copy.focal ?? 5);
 
@@ -184,9 +228,10 @@ export function normalizeMapData(raw) {
 
   };
 
-
-
-  (data.elements || []).forEach(pushElement);
+  (data.elements || []).forEach((el) => {
+    if (SIM_OPTIC_TYPES.has(el.type)) pushSimOptic(el);
+    else pushElement(el);
+  });
 
 
 
@@ -248,7 +293,7 @@ export function normalizeMapData(raw) {
 
   return {
 
-    version: data.version || '1.3',
+    version: data.version || '1.5',
 
     meta: data.meta || { name: 'PhyFog Map' },
 
@@ -274,7 +319,19 @@ export function normalizeMapData(raw) {
 
       winConditions,
 
+      physicsMode,
+
+      simulationSettings,
+
     },
+
+    physicsMode,
+
+    simulationSettings,
+
+    simOptics,
+
+    mediumDistribution,
 
     winConditions,
 

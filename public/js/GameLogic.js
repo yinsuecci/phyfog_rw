@@ -1,9 +1,18 @@
 /**
  * GameLogic.js — 游戏状态（客户端仅用于渲染；权威计算在服务器 serverGame.mjs）
  */
-import { BANDS, BUILD_COSTS, cellKey, normalizeAngle, INVULNERABLE_TYPES, DEFAULT_FIRE_COOLDOWN, roundStat, OPTICS_UV_UPGRADE_COST, formatStat } from './constants.js';
+import { BANDS, BUILD_COSTS, SIM_BUILD_COSTS, cellKey, normalizeAngle, INVULNERABLE_TYPES, DEFAULT_FIRE_COOLDOWN, roundStat, OPTICS_UV_UPGRADE_COST, formatStat, CLASSIC_RULES } from './constants.js';
 import { RayCaster } from './RayCaster.js';
 import { VisionGrid } from './VisionGrid.js';
+import { traceSimulationFan, lineLengthCells, SIM_OPTIC_TYPES } from './simulationOptics.js';
+import { packRayForSync } from './raySync.js';
+import { migrateMirrorTangentToFace } from './mirrorUtils.js';
+import {
+  fogTowerLevel, fogTowerRadius, fogTowerUpgradeCost,
+  findFogTowerByOwner, fogTowerBlocksBuildAt, enemyFogTowerOwnerAt,
+} from './fogTowerUtils.js';
+import { normalizeMediumDistribution, defaultMediumDistribution, getRefractiveIndexAt } from './mediumOptics.js';
+import { createSoundWave, advanceSoundWave } from './soundWave.js';
 
 export class GameLogic {
   constructor(mapData, network) {
@@ -17,15 +26,24 @@ export class GameLogic {
       destroyEnemyMainTower: true,
     };
     this.teams = mapData.settings?.teams || [];
+    this.physicsMode = mapData.settings?.physicsMode || mapData.physicsMode || 'classic';
+    this.simulationSettings = {
+      ...(mapData.settings?.simulationSettings || mapData.simulationSettings || {}),
+    };
+    this.simOptics = [];
+    this.mediumDistribution = defaultMediumDistribution();
     this.cells = {};
     this.beacons = [];
     this.players = [];
     this.gameTime = 0;
     this.paused = false;
     this.activeRays = [];
+    this.activeSoundWaves = [];
     this.winner = null;
     this.messages = [];
     this._initFromMap();
+    this._loadSimOpticsFromMap();
+    this._loadMediumFromMap();
     this.rayCaster = new RayCaster({
       gridSize: this.gridSize,
       cells: this.cells,
@@ -33,19 +51,74 @@ export class GameLogic {
       beacons: this.beacons,
       isAlly: (a, b) => this.isAlly(a, b),
       getVisionGrid: (idx) => this.players[idx]?.visionGrid,
+      canSee: (idx, x, y) => this.canSee(idx, x, y),
+      mediumDistribution: this.mediumDistribution,
     });
+  }
+
+  /** RayCaster 持有 cells/players 引用；快照替换对象后须同步 */
+  _syncRayCasterCtx() {
+    if (!this.rayCaster) return;
+    this.rayCaster.ctx.gridSize = this.gridSize;
+    this.rayCaster.ctx.cells = this.cells;
+    this.rayCaster.ctx.players = this.players;
+    this.rayCaster.ctx.beacons = this.beacons;
+    this.rayCaster.ctx.mediumDistribution = this.mediumDistribution;
+    this.rayCaster.invalidateMirrors();
+  }
+
+  isSimulation() {
+    return this.physicsMode === 'simulation';
+  }
+
+  isClassic() {
+    return !this.isSimulation();
+  }
+
+  _loadSimOpticsFromMap() {
+    const list = this.mapData.simOptics || [];
+    this.simOptics = list.map((el, i) => ({
+      ...el,
+      id: el.id || `sim_${i + 1}`,
+      focal: el.focal != null ? Number(el.focal) : undefined,
+    }));
+  }
+
+  _loadMediumFromMap() {
+    this.mediumDistribution = normalizeMediumDistribution(
+      this.mapData.mediumDistribution,
+      this.gridSize,
+    );
+  }
+
+  _simTraceCtx() {
+    return {
+      gridSize: this.gridSize,
+      cells: this.cells,
+      players: this.players,
+      simOptics: this.simOptics,
+      mediumDistribution: this.mediumDistribution,
+      intersectionMode: false,
+      isAlly: (a, b) => this.isAlly(a, b),
+    };
   }
 
   _initFromMap() {
     const md = this.mapData;
     (md.elements || []).forEach(el => {
+      if (SIM_OPTIC_TYPES.has(el.type)) return;
       const key = cellKey(el.x, el.y);
       const copy = { ...el, maxHp: roundStat(el.hp ?? 100), hp: roundStat(el.hp ?? 100) };
       if (copy.type === 'mirror' || copy.type === 'lens') {
         copy.invulnerable = true;
         if (el.uvGrade) copy.uvGrade = true;
         if (copy.type === 'mirror') {
-          copy.angle = normalizeAngle(copy.angle ?? 45);
+          let angle = normalizeAngle(copy.angle ?? 0);
+          if (this.isClassic()) {
+            const ver = parseFloat(String(md.version || '1.3'));
+            if (ver < 1.4) angle = migrateMirrorTangentToFace(angle);
+          }
+          copy.angle = angle;
         }
       }
       if (copy.type === 'attack_tower' && copy.owner == null) {
@@ -54,6 +127,8 @@ export class GameLogic {
       if (copy.type === 'solar') {
         if (copy.owner == null) copy.owner = null;
         copy.playerBuilt = copy.playerBuilt ?? false;
+        if (el.conversionRate != null) copy.conversionRate = Number(el.conversionRate);
+        else if (el.conversionEnergy != null) copy.conversionRate = Number(el.conversionEnergy) / 100;
       }
       this.cells[key] = copy;
     });
@@ -69,9 +144,11 @@ export class GameLogic {
           activationThreshold: b.activationThreshold || 10,
         };
       }
+      const threshold = b.activationThreshold || 10;
       this.beacons.push({
         key, x: b.x, y: b.y, owner: null,
-        activationThreshold: b.activationThreshold || 10,
+        activationThreshold: threshold,
+        lastCaptureEnergy: threshold,
       });
     });
 
@@ -103,16 +180,31 @@ export class GameLogic {
         visionGrid: new VisionGrid(this.gridSize),
         sharedVisionFrom: new Set(),
         radioPing: null,
+        radioSentPing: null,
+        isObserver: false,
+        surrenderVote: false,
+        relocateCount: 0,
+        solarBuildCount: 0,
+        mainRepairCount: 0,
+        mainRepairUntil: 0,
+        lastFireCdSec: DEFAULT_FIRE_COOLDOWN,
+        tempVision: {},
       });
       this._initVision(i);
     }
   }
 
   setNicknames(lobbyPlayers) {
-    lobbyPlayers.forEach(lp => {
+    lobbyPlayers.forEach((lp) => {
+      if (lp.playerIndex == null || lp.isLobbyObserver) return;
       const p = this.players[lp.playerIndex];
       if (p) p.nickname = lp.nickname;
     });
+  }
+
+  /** 大厅选位：开局前将观察者标记为全盘视野（预留） */
+  applyLobbyRoles(_lobbyPlayers) {
+    if (!this.isClassic()) return;
   }
 
   /** 初始化 / 刷新玩家视野二维数组 */
@@ -127,12 +219,29 @@ export class GameLogic {
     p.visionGrid = vg;
   }
 
-  /** 自己的主光塔与当前控制塔格子永远可见 */
+  /** 自己的主光塔、控制塔与已占信标视野 */
   _ensureOwnTowersVisible(playerIdx, vg) {
     const p = this.players[playerIdx];
     vg.set(p.towerX, p.towerY, true);
     const pos = this.getActiveTowerPos(playerIdx);
     vg.set(pos.x, pos.y, true);
+    this._refreshBeaconVision(playerIdx, vg);
+  }
+
+  _refreshBeaconVision(playerIdx, vg = null) {
+    const p = this.players[playerIdx];
+    const grid = vg || p?.visionGrid;
+    if (!grid) return;
+    const r = CLASSIC_RULES.BEACON_VISION_RADIUS ?? 3;
+    this.beacons.forEach((b) => {
+      if (b.owner === playerIdx) grid.revealCircle(b.x, b.y, r);
+    });
+  }
+
+  getSolarBuildCost(playerIdx) {
+    const p = this.players[playerIdx];
+    const built = p?.solarBuildCount ?? 0;
+    return roundStat(BUILD_COSTS.solar.baseCost + built * (CLASSIC_RULES.SOLAR_COST_INCREMENT ?? 5));
   }
 
   _revealCell(playerIdx, x, y) {
@@ -145,6 +254,22 @@ export class GameLogic {
   _revealKey(playerIdx, key) {
     const [x, y] = key.split(',').map(Number);
     this._revealCell(playerIdx, x, y);
+  }
+
+  _applyVisionReveal(shooterIdx, key, bandId) {
+    if (bandId !== 'infrared' || !this.isClassic()) {
+      this._revealKey(shooterIdx, key);
+      return;
+    }
+    const [x, y] = key.split(',').map(Number);
+    if (enemyFogTowerOwnerAt(this, shooterIdx, x, y) == null) {
+      this._revealKey(shooterIdx, key);
+      return;
+    }
+    const p = this.players[shooterIdx];
+    if (!p) return;
+    if (!p.tempVision) p.tempVision = {};
+    p.tempVision[key] = this.gameTime + (CLASSIC_RULES.FOG_TOWER_INFRARED_VISION_SEC ?? 3);
   }
 
   getActiveTowerPos(playerIdx) {
@@ -243,20 +368,26 @@ export class GameLogic {
     }
   }
 
-  /** 主光塔易位：消耗 40J，移动到视野内空格 */
+  /** 主光塔易位：首次 40J，每次再 +10J */
   relocateMain(playerIdx, x, y) {
     const p = this.players[playerIdx];
     if (!p?.alive || this.paused) return { ok: false, error: '无法易位' };
     if (p.activeTower?.type !== 'main') return { ok: false, error: '请先切换到主光塔' };
-    const cost = 40;
-    if (p.energy < cost) return { ok: false, error: '需要 40J 能量' };
+    const cost = roundStat(
+      CLASSIC_RULES.RELOCATE_BASE_COST + (p.relocateCount ?? 0) * CLASSIC_RULES.RELOCATE_COST_INCREMENT,
+    );
+    if (p.energy < cost) return { ok: false, error: `需要 ${formatStat(cost)}J 能量` };
     if (!this.canSee(playerIdx, x, y)) return { ok: false, error: '目标不在视野内' };
     const key = cellKey(x, y);
     if (this.cells[key]) return { ok: false, error: '格子已占用' };
     if (this.players.some((pl, i) => i !== playerIdx && pl.alive && pl.towerX === x && pl.towerY === y)) {
       return { ok: false, error: '无法移到其它光塔上' };
     }
+    if (this.isClassic() && fogTowerBlocksBuildAt(this, playerIdx, x, y)) {
+      return { ok: false, error: '敌方迷雾塔领地内无法易位' };
+    }
     p.energy = roundStat(p.energy - cost);
+    p.relocateCount = (p.relocateCount ?? 0) + 1;
     p.towerX = x;
     p.towerY = y;
     if (p.visionGrid) {
@@ -292,16 +423,37 @@ export class GameLogic {
   getOwnedAttackTowers(playerIdx) {
     const p = this.players[playerIdx];
     if (!p) return [];
-    const keys = new Set(p.capturedTowers);
-    Object.entries(this.cells).forEach(([key, el]) => {
-      if (el.type === 'attack_tower' && el.owner === playerIdx) keys.add(key);
-    });
-    return [...keys].map(key => {
+    const byKey = new Map();
+    const add = (key) => {
+      if (!this._ownsAttackTower(playerIdx, key)) return;
       const el = this.cells[key];
-      if (!el) return null;
+      if (!el || el.type !== 'attack_tower') return;
       const built = el.owner === playerIdx && el.playerBuilt;
-      return { key, x: el.x, y: el.y, label: built ? '自建' : '占领', angle: el.angle ?? 0 };
-    }).filter(Boolean);
+      byKey.set(key, {
+        key,
+        x: el.x,
+        y: el.y,
+        label: built ? '自建' : '占领',
+        angle: el.angle ?? 0,
+      });
+    };
+    (p.capturedTowers || []).forEach(add);
+    Object.entries(this.cells).forEach(([key, el]) => {
+      if (el.type === 'attack_tower' && el.owner === playerIdx) add(key);
+    });
+    const ordered = [];
+    const seen = new Set();
+    (p.capturedTowers || []).forEach((key) => {
+      const t = byKey.get(key);
+      if (!t || seen.has(key)) return;
+      ordered.push(t);
+      seen.add(key);
+    });
+    [...byKey.values()]
+      .filter((t) => !seen.has(t.key))
+      .sort((a, b) => a.y - b.y || a.x - b.x || a.key.localeCompare(b.key))
+      .forEach((t) => ordered.push(t));
+    return ordered.map((t, i) => ({ ...t, slot: i + 1 }));
   }
 
   _registerAttackTower(playerIdx, key) {
@@ -310,10 +462,14 @@ export class GameLogic {
     p.capturedTowers.push(key);
   }
 
-  shoot(playerIdx, bandId, bandEnergy, radioPayload, aimAngle) {
+  shoot(playerIdx, bandId, bandEnergy, radioPayload, aimAngle, beamSpreadDeg) {
     const p = this.players[playerIdx];
     if (!p?.alive || this.paused) return null;
     if (this.gameTime < (p.fireCooldownUntil ?? 0)) return null;
+    if (bandId === 'gamma' && p.activeTower?.type === 'attack' && p.activeTower.key) return null;
+    if (bandId === 'sound') {
+      if (p.activeTower?.type === 'attack' && p.activeTower.key) return null;
+    }
     const band = BANDS[bandId];
     let cost = band.cost ?? bandEnergy;
     if (bandId === 'visible') cost = roundStat(bandEnergy);
@@ -334,22 +490,74 @@ export class GameLogic {
     const fireAngle = aimAngle != null
       ? normalizeAngle(aimAngle)
       : normalizeAngle(pos.angle ?? p.angle);
-    const result = this.rayCaster.traceFullPath(
-      { x: pos.x, y: pos.y },
-      fireAngle,
-      bandId, cost, playerIdx,
-      {
-        radioMessage: radioPayload?.message,
-        radioEnergy: carriedEnergy || roundStat(radioPayload?.energy || 0),
-        shootOriginKey,
-      }
-    );
+
+    if (bandId === 'sound') {
+      const wave = createSoundWave({ x: pos.x, y: pos.y }, fireAngle, playerIdx);
+      this.activeSoundWaves.push(wave);
+      const cd = p.fireCooldownSec ?? DEFAULT_FIRE_COOLDOWN;
+      p.lastFireCdSec = cd;
+      p.fireCooldownUntil = this.gameTime + cd;
+      return { bandId: 'sound', soundWave: true, id: wave.id, shooterIdx: playerIdx };
+    }
+
+    let result;
+    if (this.isSimulation() && bandId === 'gamma') {
+      result = this.rayCaster.traceFullPath(
+        { x: pos.x, y: pos.y },
+        fireAngle,
+        bandId, cost, playerIdx,
+        {
+          radioMessage: radioPayload?.message,
+          radioEnergy: carriedEnergy || roundStat(radioPayload?.energy || 0),
+          shootOriginKey,
+        }
+      );
+    } else if (this.isSimulation()) {
+      const spread = Math.max(5, Math.min(30, Number(beamSpreadDeg ?? this.simulationSettings.beamSpreadDeg ?? 15)));
+      const origin = { x: pos.x + 0.5, y: pos.y + 0.5 };
+      result = traceSimulationFan(
+        this._simTraceCtx(),
+        origin,
+        fireAngle,
+        spread,
+        bandId,
+        cost,
+        playerIdx,
+        {
+          shootOriginKey,
+          rayCount: this.simulationSettings.rayCount ?? 17,
+          getRadio: () => ({
+            message: radioPayload?.message,
+            energy: carriedEnergy || roundStat(radioPayload?.energy || 0),
+          }),
+        }
+      );
+    } else {
+      const origin = { x: pos.x, y: pos.y };
+      result = this.rayCaster.traceFullPath(
+        origin,
+        fireAngle,
+        bandId, cost, playerIdx,
+        {
+          radioMessage: radioPayload?.message,
+          radioEnergy: carriedEnergy || roundStat(radioPayload?.energy || 0),
+          shootOriginKey,
+        }
+      );
+    }
 
     this._applyRayResult(result, playerIdx);
-    const cd = p.fireCooldownSec ?? DEFAULT_FIRE_COOLDOWN;
+    const cd = bandId === 'gamma'
+      ? (CLASSIC_RULES.GAMMA_FIRE_COOLDOWN ?? 20)
+      : (p.fireCooldownSec ?? DEFAULT_FIRE_COOLDOWN);
+    p.lastFireCdSec = cd;
     p.fireCooldownUntil = this.gameTime + cd;
     const duration = BANDS[bandId]?.rayDuration ?? 600;
-    const ray = { ...result, id: Date.now() + Math.random(), expireAt: Date.now() + duration };
+    const ray = packRayForSync({
+      ...result,
+      id: Date.now() + Math.random(),
+      expireAt: Date.now() + duration,
+    });
     this.activeRays.push(ray);
     return ray;
   }
@@ -357,19 +565,27 @@ export class GameLogic {
   _applyRayResult(result, shooterIdx) {
     const p = this.players[shooterIdx];
 
-    result.visionReveals?.forEach(key => this._revealKey(shooterIdx, key));
+    result.visionReveals?.forEach(key => this._applyVisionReveal(shooterIdx, key, result.bandId));
 
     result.allyContacts?.forEach(({ allyIdx, message, energy }) => {
       const ally = this.players[allyIdx];
       if (!ally) return;
       ally.sharedVisionFrom.add(shooterIdx);
       this._mergeShooterVisionIntoAlly(allyIdx, shooterIdx);
+      ally.radioPing = { fromIdx: shooterIdx, message: message || '', at: this.gameTime };
       if (message) {
         this.messages.push({ from: shooterIdx, to: allyIdx, text: message, time: this.gameTime });
-        ally.radioPing = { fromIdx: shooterIdx, message, at: this.gameTime };
       }
       if (energy > 0) ally.energy = roundStat(ally.energy + energy);
     });
+
+    if (result.allyContacts?.length) {
+      p.radioSentPing = {
+        at: this.gameTime,
+        allyIdx: result.allyContacts[0].allyIdx,
+        message: result.allyContacts[0].message || '',
+      };
+    }
 
     result.solarClaims?.forEach(({ key, owner }) => {
       const el = this.cells[key];
@@ -384,18 +600,30 @@ export class GameLogic {
         if (!target) return;
         if (hit.execute) target.hp = 0;
         else if (hit.damage) target.hp = roundStat(target.hp - hit.damage);
-        if (target.hp <= 0) { target.alive = false; target.hp = 0; }
-        else target.hp = roundStat(target.hp);
+        if (target.hp <= 0) {
+          target.hp = 0;
+          target.alive = false;
+          if (this.isClassic()) target.isObserver = true;
+        } else {
+          target.hp = roundStat(target.hp);
+        }
         return;
       }
       const el = this.cells[hit.key];
       if (!el) return;
 
+      if (hit.shatter && hit.gamma && (el.type === 'mirror' || el.type === 'lens')) {
+        delete this.cells[hit.key];
+        this.rayCaster.invalidateMirrors();
+        return;
+      }
+
       if (INVULNERABLE_TYPES.has(el.type) || el.invulnerable) return;
 
       if (hit.capture && el.type === 'attack_tower') {
+        if (el.owner != null && el.playerBuilt) return;
         el.owner = shooterIdx;
-        el.playerBuilt = el.playerBuilt || false;
+        el.playerBuilt = false;
         this._registerAttackTower(shooterIdx, hit.key);
         return;
       }
@@ -427,6 +655,8 @@ export class GameLogic {
       if (beacon.owner == null || energy > (beacon.charge || 0)) {
         beacon.owner = owner;
         beacon.charge = energy;
+        beacon.lastCaptureEnergy = energy;
+        this._refreshBeaconVision(owner);
       }
     });
 
@@ -463,22 +693,50 @@ export class GameLogic {
   build(playerIdx, type, x, y, energyInput, mirrorAngle, lensFocal) {
     const p = this.players[playerIdx];
     if (!p?.alive || this.paused) return { ok: false, error: '无法建设' };
+    if (p.isObserver) return { ok: false, error: '观察者无法建造' };
     if (!this.canSee(playerIdx, x, y)) return { ok: false, error: '不在视野内' };
     const key = cellKey(x, y);
     if (this.cells[key]) return { ok: false, error: '格子已占用' };
     if (this.players.some(pl => pl.towerX === x && pl.towerY === y)) {
       return { ok: false, error: '无法在光塔上建设' };
     }
+    if (this.isClassic() && fogTowerBlocksBuildAt(this, playerIdx, x, y)) {
+      return { ok: false, error: '敌方迷雾塔领地内无法建造' };
+    }
     const cfg = BUILD_COSTS[type];
     if (!cfg) return { ok: false, error: '未知建筑' };
+    if (this.isClassic() && type === 'lead') {
+      const leadCount = Object.values(this.cells).filter(
+        (c) => c.type === 'lead' && c.owner === playerIdx,
+      ).length;
+      if (leadCount >= CLASSIC_RULES.LEAD_MAX_PER_PLAYER) {
+        return { ok: false, error: `每人最多 ${CLASSIC_RULES.LEAD_MAX_PER_PLAYER} 块铅板` };
+      }
+    }
+    if (this.isClassic() && type === 'fog_tower') {
+      if (findFogTowerByOwner(this.cells, playerIdx)) {
+        return { ok: false, error: '每名玩家至多建造一座迷雾塔' };
+      }
+    }
     let cost = cfg.baseCost;
     let hp = cfg.hp ?? 20;
     if (cfg.hpFromEnergy) { cost = roundStat(energyInput); hp = cost; }
-    else if (cfg.hpFromHalfEnergy) { cost = roundStat(energyInput); hp = roundStat(energyInput / 2); }
+    else if (cfg.hpFromHalfEnergy) {
+      cost = roundStat(energyInput);
+      if (this.isClassic() && cost < (cfg.minEnergy ?? CLASSIC_RULES.ATTACK_TOWER_MIN_ENERGY)) {
+        return { ok: false, error: `进攻塔至少需要 ${CLASSIC_RULES.ATTACK_TOWER_MIN_ENERGY}J` };
+      }
+      hp = roundStat(energyInput / 2);
+    }
+    else if (type === 'solar' && this.isClassic()) {
+      cost = this.getSolarBuildCost(playerIdx);
+      hp = roundStat(hp);
+    }
     else { cost = roundStat(cost); hp = roundStat(hp); }
     if (p.energy < cost) return { ok: false, error: '能量不足' };
     p.energy = roundStat(p.energy - cost);
-    const el = { type, x, y, hp, maxHp: hp, owner: playerIdx, playerBuilt: type === 'solar' };
+    const el = { type, x, y, hp, maxHp: hp, owner: playerIdx, playerBuilt: type === 'solar' || type === 'attack_tower' || type === 'lead' };
+    if (this.isClassic()) el.buildCost = cost;
     if (type === 'mirror') {
       el.angle = mirrorAngle ?? 45;
       el.invulnerable = true;
@@ -488,16 +746,178 @@ export class GameLogic {
       el.focal = Number.isFinite(f) ? Math.max(2, Math.min(10, Math.round(f))) : 5;
       el.invulnerable = true;
     }
-    if (type === 'solar') { el.energyPer10s = 2; el.conversionRate = 0.6; el.hp = 3; el.maxHp = 3; }
+    if (type === 'solar') {
+      el.energyPer10s = 2;
+      el.conversionRate = 0.6;
+      el.hp = 3;
+      el.maxHp = 3;
+      if (this.isClassic()) p.solarBuildCount = (p.solarBuildCount ?? 0) + 1;
+    }
     if (type === 'attack_tower') {
       el.angle = 0;
       el.owner = playerIdx;
       el.playerBuilt = true;
     }
+    if (type === 'fog_tower') {
+      el.level = 1;
+      if (this.isClassic()) el.buildCost = 0;
+    }
     this.cells[key] = el;
     if (type === 'attack_tower') this._registerAttackTower(playerIdx, key);
     this.rayCaster.invalidateMirrors();
     return { ok: true, key };
+  }
+
+  /** 经典模式：变卖建筑，返还 60% 建造能量（不含主光塔） */
+  sellBuilding(playerIdx, x, y) {
+    if (!this.isClassic()) return { ok: false, error: '仅经典模式可变卖' };
+    const p = this.players[playerIdx];
+    if (!p?.alive || p.isObserver) return { ok: false, error: '无法变卖' };
+    if (p.towerX === x && p.towerY === y) return { ok: false, error: '主光塔不可变卖' };
+    const key = cellKey(x, y);
+    const el = this.cells[key];
+    if (!el) return { ok: false, error: '无建筑' };
+    if (el.type === 'mirror' || el.type === 'lens' || el.type === 'beacon') {
+      return { ok: false, error: '该建筑不可变卖' };
+    }
+    const owned = el.owner === playerIdx
+      || (el.type === 'attack_tower' && this._ownsAttackTower(playerIdx, key));
+    if (!owned) return { ok: false, error: '只能变卖自己的建筑' };
+    const refund = roundStat((el.buildCost ?? BUILD_COSTS[el.type]?.baseCost ?? 0) * CLASSIC_RULES.SELL_REFUND_RATIO);
+    if (el.type === 'attack_tower') {
+      p.capturedTowers = p.capturedTowers.filter((k) => k !== key);
+    }
+    delete this.cells[key];
+    p.energy = roundStat(p.energy + refund);
+    this.rayCaster.invalidateMirrors();
+    return { ok: true, refund, key };
+  }
+
+  /** 经典模式：维修单位（主塔或己方建筑），首次 20J/20HP，每次涨价 10J，CD 20s */
+  repairBuilding(playerIdx, x, y) {
+    if (!this.isClassic()) return { ok: false, error: '仅经典模式可维修' };
+    const p = this.players[playerIdx];
+    if (!p?.alive || p.isObserver) return { ok: false, error: '无法维修' };
+
+    if (p.towerX === x && p.towerY === y) {
+      if (this.gameTime < (p.mainRepairUntil ?? 0)) {
+        return { ok: false, error: '维修冷却中' };
+      }
+      if ((p.hp ?? 0) >= (p.maxHp ?? 100)) return { ok: false, error: '已满血' };
+      const count = p.mainRepairCount ?? 0;
+      const cost = roundStat(
+        CLASSIC_RULES.REPAIR_BASE_COST + count * CLASSIC_RULES.REPAIR_COST_INCREMENT,
+      );
+      if (p.energy < cost) return { ok: false, error: '能量不足' };
+      p.energy = roundStat(p.energy - cost);
+      p.hp = roundStat(Math.min(p.maxHp ?? 100, (p.hp ?? 0) + CLASSIC_RULES.REPAIR_HP));
+      p.mainRepairCount = count + 1;
+      p.mainRepairUntil = this.gameTime + CLASSIC_RULES.REPAIR_COOLDOWN;
+      return { ok: true, cost, hp: p.hp };
+    }
+
+    const key = cellKey(x, y);
+    const el = this.cells[key];
+    if (!el) return { ok: false, error: '无建筑' };
+    const owned = el.owner === playerIdx
+      || (el.type === 'attack_tower' && this._ownsAttackTower(playerIdx, key));
+    if (!owned) return { ok: false, error: '只能维修自己的建筑' };
+    if (el.type === 'mirror' || el.type === 'lens' || el.type === 'beacon') {
+      return { ok: false, error: '该建筑无法维修' };
+    }
+    if (el.hp == null || el.maxHp == null) return { ok: false, error: '无法维修' };
+    if (this.gameTime < (el.repairUntil ?? 0)) return { ok: false, error: '维修冷却中' };
+    if (el.hp >= el.maxHp) return { ok: false, error: '已满血' };
+    const count = el.repairCount ?? 0;
+    const cost = roundStat(
+      CLASSIC_RULES.REPAIR_BASE_COST + count * CLASSIC_RULES.REPAIR_COST_INCREMENT,
+    );
+    if (p.energy < cost) return { ok: false, error: '能量不足' };
+    p.energy = roundStat(p.energy - cost);
+    el.hp = roundStat(Math.min(el.maxHp, el.hp + CLASSIC_RULES.REPAIR_HP));
+    el.repairCount = count + 1;
+    el.repairUntil = this.gameTime + CLASSIC_RULES.REPAIR_COOLDOWN;
+    return { ok: true, cost, hp: el.hp, key };
+  }
+
+  /** 经典模式：队内投降投票，过半同意则全队失败 */
+  surrenderVote(playerIdx) {
+    if (!this.isClassic()) return { ok: false, error: '仅经典模式可投降' };
+    const p = this.players[playerIdx];
+    if (!p?.alive || p.isObserver) return { ok: false, error: '无法投降' };
+    p.surrenderVote = true;
+    const teamMates = this.players.filter(
+      (pl) => pl.teamId === p.teamId && pl.alive && !pl.isObserver,
+    );
+    const votes = teamMates.filter((pl) => pl.surrenderVote).length;
+    const needed = Math.floor(teamMates.length / 2) + 1;
+    if (votes >= needed) {
+      teamMates.forEach((pl) => {
+        pl.alive = false;
+        pl.isObserver = true;
+        pl.hp = 0;
+      });
+      this._checkWin();
+      return { ok: true, accepted: true, votes, needed };
+    }
+    return { ok: true, accepted: false, votes, needed };
+  }
+
+  /** 新局重置投降票（返回大厅时） */
+  resetSurrenderVotes() {
+    this.players.forEach((p) => { p.surrenderVote = false; });
+  }
+  buildSimulationOptics(playerIdx, opticType, x1, y1, x2, y2, focal) {
+    const p = this.players[playerIdx];
+    if (!p?.alive || this.paused) return { ok: false, error: '无法建设' };
+    if (!this.isSimulation()) return { ok: false, error: '当前为模拟版' };
+    if (!SIM_OPTIC_TYPES.has(opticType)) return { ok: false, error: '未知光学元件' };
+    if (x1 === x2 && y1 === y2) return { ok: false, error: '长度为零' };
+
+    const clampIx = (v) => Math.max(0, Math.min(this.gridSize, Math.round(v)));
+    x1 = clampIx(x1); y1 = clampIx(y1); x2 = clampIx(x2); y2 = clampIx(y2);
+
+    const seePt = (ix, iy) => {
+      const gx = Math.max(0, Math.min(this.gridSize - 1, ix));
+      const gy = Math.max(0, Math.min(this.gridSize - 1, iy));
+      return this.canSee(playerIdx, gx, gy);
+    };
+    if (!seePt(x1, y1) || !seePt(x2, y2)) return { ok: false, error: '不在视野内' };
+
+    const len = lineLengthCells(x1, y1, x2, y2);
+    const cfg = SIM_BUILD_COSTS[opticType];
+    const cost = roundStat(cfg.costPerCell * len);
+    if (p.energy < cost) return { ok: false, error: `需要 ${formatStat(cost)}J` };
+
+    p.energy = roundStat(p.energy - cost);
+    const el = {
+      id: `sim_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: opticType,
+      x1, y1, x2, y2,
+      length: len,
+      owner: playerIdx,
+    };
+    if (opticType !== 'sim_mirror') {
+      el.focal = Math.max(1, Math.min(20, Math.round(focal ?? 5)));
+    }
+    this.simOptics.push(el);
+    return { ok: true, id: el.id, cost };
+  }
+
+  upgradeSimOptics(playerIdx, opticId) {
+    const p = this.players[playerIdx];
+    if (!p?.alive || this.paused) return { ok: false, error: '无法升级' };
+    const el = this.simOptics.find((o) => o.id === opticId);
+    if (!el) return { ok: false, error: '未找到光学元件' };
+    const midGx = Math.max(0, Math.min(this.gridSize - 1, Math.round((el.x1 + el.x2) / 2)));
+    const midGy = Math.max(0, Math.min(this.gridSize - 1, Math.round((el.y1 + el.y2) / 2)));
+    if (!this.canSee(playerIdx, midGx, midGy)) return { ok: false, error: '不在视野内' };
+    if (el.uvGrade) return { ok: false, error: '已具备紫外线镀膜' };
+    const cost = OPTICS_UV_UPGRADE_COST;
+    if (p.energy < cost) return { ok: false, error: `需要 ${formatStat(cost)}J 能量` };
+    p.energy = roundStat(p.energy - cost);
+    el.uvGrade = true;
+    return { ok: true, id: opticId };
   }
 
   /** 平面镜/透镜紫外线镀膜：10J，升级后可反射/聚焦紫外光 */
@@ -519,9 +939,38 @@ export class GameLogic {
     return { ok: true, key };
   }
 
+  /** 经典模式：迷雾塔逐级升级（2→5 级，半径 4–7） */
+  upgradeFogTower(playerIdx, x, y) {
+    if (!this.isClassic()) return { ok: false, error: '仅经典模式可升级迷雾塔' };
+    const p = this.players[playerIdx];
+    if (!p?.alive || p.isObserver) return { ok: false, error: '无法升级' };
+    const key = cellKey(x, y);
+    const el = this.cells[key];
+    if (!el || el.type !== 'fog_tower') return { ok: false, error: '非迷雾塔' };
+    if (el.owner !== playerIdx) return { ok: false, error: '只能升级自己的迷雾塔' };
+    const lv = fogTowerLevel(el);
+    if (lv >= (CLASSIC_RULES.FOG_TOWER_MAX_LEVEL ?? 5)) {
+      return { ok: false, error: '已满级' };
+    }
+    const nextLv = lv + 1;
+    const cost = fogTowerUpgradeCost(nextLv);
+    if (cost == null) return { ok: false, error: '无法继续升级' };
+    if (p.energy < cost) return { ok: false, error: `需要 ${formatStat(cost)}J 能量` };
+    p.energy = roundStat(p.energy - cost);
+    el.level = nextLv;
+    return { ok: true, key, level: nextLv };
+  }
+
   tick(dt) {
     if (this.paused || this.winner != null) return;
     this.gameTime += dt;
+    this.players.forEach((p) => {
+      if (!p?.tempVision) return;
+      Object.keys(p.tempVision).forEach((k) => {
+        if (p.tempVision[k] <= this.gameTime) delete p.tempVision[k];
+      });
+    });
+    this.players.forEach((_, i) => this._refreshBeaconVision(i));
     // 每 10 秒太阳能产出
     if (!this._lastSolarTick) this._lastSolarTick = 0;
     if (this.gameTime - this._lastSolarTick >= 10) {
@@ -529,8 +978,24 @@ export class GameLogic {
       Object.values(this.cells).forEach(el => {
         if (el.type === 'solar' && el.owner != null) {
           const owner = this.players[el.owner];
-          if (owner?.alive) owner.energy = roundStat(owner.energy + (el.energyPer10s ?? 2));
+          if (owner?.alive) {
+            const n = getRefractiveIndexAt(el.x + 0.5, el.y + 0.5, this.mediumDistribution);
+            const base = el.energyPer10s ?? 2;
+            owner.energy = roundStat(owner.energy + base * n);
+          }
         }
+      });
+    }
+    if (this.activeSoundWaves?.length) {
+      this.activeSoundWaves = this.activeSoundWaves.filter((w) => w.active);
+      this.activeSoundWaves.forEach((wave) => {
+        const { destroyed } = advanceSoundWave(wave, dt, this);
+        destroyed.forEach((key) => {
+          if (this.cells[key]) {
+            delete this.cells[key];
+            this.rayCaster.invalidateMirrors();
+          }
+        });
       });
     }
     this.activeRays = this.activeRays.filter(r => r.expireAt > Date.now());
@@ -556,9 +1021,15 @@ export class GameLogic {
   canSee(playerIdx, x, y) {
     const p = this.players[playerIdx];
     if (!p?.visionGrid) return false;
+    if (this.isClassic() && p.isObserver) return true;
     if (p.towerX === x && p.towerY === y) return true;
     const pos = this.getActiveTowerPos(playerIdx);
     if (pos.x === x && pos.y === y) return true;
+
+    const key = cellKey(x, y);
+    if (this.isClassic() && enemyFogTowerOwnerAt(this, playerIdx, x, y) != null) {
+      return (p.tempVision?.[key] ?? 0) > this.gameTime;
+    }
     return p.visionGrid.get(x, y);
   }
 
@@ -577,15 +1048,31 @@ export class GameLogic {
       visibilityRange: this.visibilityRange,
       cells: this.cells,
       beacons: this.beacons,
+      physicsMode: this.physicsMode,
+      simulationSettings: this.simulationSettings,
+      simOptics: this.simOptics,
+      mediumDistribution: this.mediumDistribution,
       players: this.players.map(p => ({
         ...p,
         visionGrid: p.visionGrid?.toArray() ?? null,
         sharedVisionFrom: [...p.sharedVisionFrom],
         capturedTowers: [...p.capturedTowers],
+        tempVision: { ...(p.tempVision || {}) },
       })),
       gameTime: this.gameTime,
       paused: this.paused,
-      activeRays: this.activeRays,
+      activeRays: (this.activeRays || []).map(packRayForSync),
+      activeSoundWaves: (this.activeSoundWaves || []).filter((w) => w.active).map((w) => ({
+        id: w.id,
+        shooterIdx: w.shooterIdx,
+        ox: w.ox,
+        oy: w.oy,
+        angle: w.angle,
+        front: w.front,
+        length: w.length,
+        speed: w.speed,
+        active: w.active,
+      })),
       winner: this.winner,
       messages: this.messages.slice(-5),
     };
@@ -604,6 +1091,9 @@ export class GameLogic {
       } else {
         this.gameTime = Math.max(this.gameTime, state.gameTime);
       }
+    }
+    if (state.activeSoundWaves) {
+      this.activeSoundWaves = state.activeSoundWaves.map((w) => ({ ...w, bandId: 'sound' }));
     }
     this.paused = !!state.paused;
     this.winner = state.winner ?? null;
@@ -627,11 +1117,20 @@ export class GameLogic {
 
     this.cells = state.cells;
     this.beacons = state.beacons;
+    if (state.simOptics) this.simOptics = state.simOptics;
+    if (state.mediumDistribution) {
+      this.mediumDistribution = normalizeMediumDistribution(state.mediumDistribution, this.gridSize);
+    }
+    if (state.physicsMode) this.physicsMode = state.physicsMode;
+    if (state.simulationSettings) this.simulationSettings = { ...this.simulationSettings, ...state.simulationSettings };
     if (state.gameTime != null) {
       this.gameTime = Math.max(this.gameTime, state.gameTime);
     }
     this.paused = !!state.paused;
     this.activeRays = state.activeRays || [];
+    if (state.activeSoundWaves) {
+      this.activeSoundWaves = state.activeSoundWaves.map((w) => ({ ...w, bandId: 'sound' }));
+    }
     this.winner = state.winner ?? null;
     this.messages = state.messages || [];
 
@@ -655,12 +1154,14 @@ export class GameLogic {
         visionGrid,
         sharedVisionFrom: new Set(p.sharedVisionFrom || []),
         capturedTowers: [...(p.capturedTowers || [])],
+        tempVision: { ...(p.tempVision || prev?.tempVision || {}) },
       };
     });
     if (rotSnap != null) {
       this.restoreRotationSnapshot(preserveIdx, rotSnap);
     }
-    this.rayCaster.invalidateMirrors();
+    this._syncRayCasterCtx();
+    this.players.forEach((_, i) => this._refreshBeaconVision(i));
     return true;
   }
 
@@ -675,16 +1176,30 @@ export class GameLogic {
         this.rotate(fromPlayerIndex, action.delta);
         return { ok: true };
       case 'shoot': {
+        const p = this.players[fromPlayerIndex];
+        if (action.bandId === 'gamma' && p?.activeTower?.type === 'attack' && p.activeTower.key) {
+          return { ok: false, error: '进攻塔无法发射γ射线' };
+        }
+        if (action.bandId === 'sound' && p?.activeTower?.type === 'attack' && p.activeTower.key) {
+          return { ok: false, error: '声波仅可由主光塔发射' };
+        }
         const ray = this.shoot(
-          fromPlayerIndex, action.bandId, action.bandEnergy, action.radioPayload, action.aimAngle
+          fromPlayerIndex, action.bandId, action.bandEnergy, action.radioPayload, action.aimAngle, action.beamSpreadDeg
         );
         if (!ray) return { ok: false, error: '无法发射（冷却/能量/暂停）' };
-        const contact = ray.allyContacts?.find((c) => c.message) || ray.allyContacts?.[0];
+        const contact = ray.allyContacts?.[0];
         return {
           ok: true,
           radioContact: contact
             ? {
               recipientIdx: contact.allyIdx,
+              fromIdx: fromPlayerIndex,
+              message: contact.message || '',
+            }
+            : null,
+          radioSent: contact
+            ? {
+              allyIdx: contact.allyIdx,
               fromIdx: fromPlayerIndex,
               message: contact.message || '',
             }
@@ -696,6 +1211,13 @@ export class GameLogic {
           fromPlayerIndex, action.buildType, action.x, action.y,
           action.energyInput, action.mirrorAngle, action.lensFocal
         );
+      case 'buildSimOptics':
+        return this.buildSimulationOptics(
+          fromPlayerIndex, action.opticType,
+          action.x1, action.y1, action.x2, action.y2, action.focal
+        );
+      case 'upgradeSimOptics':
+        return this.upgradeSimOptics(fromPlayerIndex, action.opticId);
       case 'switchTower':
         this.switchTower(fromPlayerIndex, action.towerType, action.key);
         return { ok: true };
@@ -703,6 +1225,14 @@ export class GameLogic {
         return this.relocateMain(fromPlayerIndex, action.x, action.y);
       case 'upgradeOptics':
         return this.upgradeOptics(fromPlayerIndex, action.x, action.y);
+      case 'upgradeFogTower':
+        return this.upgradeFogTower(fromPlayerIndex, action.x, action.y);
+      case 'sellBuilding':
+        return this.sellBuilding(fromPlayerIndex, action.x, action.y);
+      case 'repairBuilding':
+        return this.repairBuilding(fromPlayerIndex, action.x, action.y);
+      case 'surrenderVote':
+        return this.surrenderVote(fromPlayerIndex);
       default:
         return { ok: false, error: '未知操作' };
     }

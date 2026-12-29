@@ -4,6 +4,8 @@
 
  */
 
+import { Auth } from './Auth.js';
+
 export class Network {
 
   constructor(serverUrl) {
@@ -92,6 +94,8 @@ export class Network {
 
       reconnectionAttempts: 8,
 
+      auth: { token: Auth.getToken() || '' },
+
     });
 
 
@@ -130,6 +134,14 @@ export class Network {
 
     this.socket.on('player:disconnected', (d) => this._emit('player:disconnected', d));
 
+    this.socket.on('room:kicked', (d) => this._emit('room:kicked', d));
+
+    this.socket.on('room:dissolved', (d) => this._emit('room:dissolved', d));
+
+    this.socket.on('match:found', (d) => this._emit('match:found', d));
+
+    this.socket.on('match:result', (d) => this._emit('match:result', d));
+
     return this;
 
   }
@@ -154,11 +166,11 @@ export class Network {
 
 
 
-  createRoom(nickname, mapData, teamId) {
+  createRoom(nickname) {
 
     return new Promise((resolve) => {
 
-      this.socket.emit('room:create', { nickname, mapData, teamId }, (res) => {
+      this.socket.emit('room:create', { nickname }, (res) => {
 
         if (res?.ok) {
 
@@ -182,11 +194,23 @@ export class Network {
 
 
 
-  joinRoom(roomCode, nickname, teamId) {
+  loadMap(mapData) {
 
     return new Promise((resolve) => {
 
-      this.socket.emit('room:join', { roomCode, nickname, teamId }, (res) => {
+      this.socket.emit('lobby:loadMap', { mapData }, (res) => resolve(res || { ok: false }));
+
+    });
+
+  }
+
+
+
+  joinRoom(roomCode, nickname) {
+
+    return new Promise((resolve) => {
+
+      this.socket.emit('room:join', { roomCode, nickname }, (res) => {
 
         if (res?.ok) {
 
@@ -197,6 +221,28 @@ export class Network {
           this.playerIndex = res.playerIndex;
 
           this.roomJoined = true;
+
+        }
+
+        resolve(res);
+
+      });
+
+    });
+
+  }
+
+
+
+  pickSlot(slotIndex) {
+
+    return new Promise((resolve) => {
+
+      this.socket.emit('lobby:pickSlot', { slotIndex }, (res) => {
+
+        if (res?.ok) {
+
+          this.playerIndex = res.playerIndex;
 
         }
 
@@ -278,7 +324,7 @@ export class Network {
 
 
 
-  sendAction(action, { noAck = false } = {}) {
+  sendAction(action, { noAck = false, timeoutMs = 5000 } = {}) {
     if (!this.socket?.connected || !this.roomJoined) {
       return Promise.resolve({ ok: false, error: '未连接到房间' });
     }
@@ -289,7 +335,7 @@ export class Network {
     }
 
     return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve({ ok: false, error: '操作超时' }), 5000);
+      const timer = setTimeout(() => resolve({ ok: false, error: '操作超时' }), timeoutMs);
       this.socket.emit('game:action', action, (res) => {
         clearTimeout(timer);
         resolve(res ?? { ok: false, error: '无响应' });
@@ -310,6 +356,76 @@ export class Network {
   returnToLobby() {
 
     this.socket.emit('game:return-lobby');
+
+  }
+
+  kickPlayer(targetId) {
+    return new Promise((resolve) => {
+      this.socket.emit('room:kick', { targetId }, (res) => resolve(res || { ok: false }));
+    });
+  }
+
+  leaveRoom() {
+    return new Promise((resolve) => {
+      this.socket.emit('room:leave', (res) => {
+        if (res?.ok) {
+          this.roomJoined = false;
+          this.roomCode = null;
+          this.isHost = false;
+        }
+        resolve(res || { ok: false });
+      });
+    });
+  }
+
+  dissolveRoom() {
+    return new Promise((resolve) => {
+      this.socket.emit('room:dissolve', (res) => {
+        if (res?.ok) {
+          this.roomJoined = false;
+          this.roomCode = null;
+          this.isHost = false;
+        }
+        resolve(res || { ok: false });
+      });
+    });
+  }
+
+
+
+  enqueueMatch() {
+
+    return new Promise((resolve) => {
+
+      this.socket.emit('match:enqueue', (res) => resolve(res || { ok: false }));
+
+    });
+
+  }
+
+
+
+  cancelMatch() {
+
+    return new Promise((resolve) => {
+
+      this.socket.emit('match:cancel', (res) => resolve(res || { ok: false }));
+
+    });
+
+  }
+
+
+
+  reconnectWithAuth() {
+
+    if (this.socket) {
+
+      this.socket.disconnect();
+
+    }
+
+    return this.connect(this.serverUrl);
 
   }
 

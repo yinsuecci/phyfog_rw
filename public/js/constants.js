@@ -74,6 +74,21 @@ export const BANDS = {
     revealsVision: false,
     allyInteract: false,
   },
+  sound: {
+    id: 'sound',
+    label: '声波',
+    cost: 5,
+    width: 2.2,
+    color: '#ffffff',
+    rayDuration: 4000,
+    pulse: false,
+    penetrates: false,
+    damagesHp: false,
+    revealsVision: false,
+    allyInteract: false,
+    mainTowerOnly: true,
+    soundWave: true,
+  },
 };
 
 /** 免疫一切伤害的元素类型 */
@@ -82,13 +97,51 @@ export const INVULNERABLE_TYPES = new Set(['mirror', 'lens']);
 /** 平面镜/透镜紫外线镀膜升级消耗 */
 export const OPTICS_UV_UPGRADE_COST = 10;
 
+/** 仿真光学版建设（按格数计费） */
+export const SIM_BUILD_COSTS = {
+  sim_mirror: { label: '平面镜', costPerCell: 2 },
+  sim_lens_convex: { label: '凸透镜', costPerCell: 1.5 },
+  sim_lens_concave: { label: '凹透镜', costPerCell: 1.5 },
+};
+
+export const SIM_BUILD_ORDER = ['sim_mirror', 'sim_lens_convex', 'sim_lens_concave', 'wall', 'lead', 'attack_tower', 'solar'];
+
+export const DEFAULT_SIMULATION_SETTINGS = {
+  beamSpreadDeg: 15,
+  showNormals: false,
+  showFoci: true,
+  rayCount: 9,
+};
+
 export const BUILD_COSTS = {
-  wall: { label: '墙壁', baseCost: 0, hpFromEnergy: true },
-  lead: { label: '铅板', baseCost: 40, hp: 9999 },
-  attack_tower: { label: '进攻塔', baseCost: 0, hpFromHalfEnergy: true },
-  mirror: { label: '平面镜', baseCost: 10, hp: 20 },
-  lens: { label: '透镜', baseCost: 5, hp: 15 },
-  solar: { label: '太阳能板', baseCost: 10, hp: 3, energyPer10s: 2, conversionRate: 0.6, safeThreshold: 3 },
+  wall: { label: '墙壁', baseCost: 0, hpFromEnergy: true, costHint: '按投入能量' },
+  lead: { label: '铅板', baseCost: 40, hp: 9999, costHint: '40J · 每人最多3块' },
+  attack_tower: { label: '进攻塔', baseCost: 0, hpFromHalfEnergy: true, minEnergy: 20, costHint: '≥20J · HP=½投入' },
+  mirror: { label: '平面镜', baseCost: 10, hp: 20, costHint: '10J' },
+  lens: { label: '透镜', baseCost: 5, hp: 15, costHint: '5J' },
+  solar: { label: '太阳能板', baseCost: 10, hp: 3, energyPer10s: 2, conversionRate: 0.6, safeThreshold: 3, costHint: '10J' },
+  fog_tower: { label: '迷雾塔', baseCost: 0, hp: 40, costHint: '免费 · 每人1座' },
+};
+
+/** 经典模式专用 */
+export const CLASSIC_RULES = {
+  LEAD_MAX_PER_PLAYER: 3,
+  ATTACK_TOWER_MIN_ENERGY: 20,
+  RELOCATE_BASE_COST: 40,
+  RELOCATE_COST_INCREMENT: 10,
+  SELL_REFUND_RATIO: 0.6,
+  GAMMA_FIRE_COOLDOWN: 20,
+  BEACON_VISION_RADIUS: 3,
+  SOLAR_COST_INCREMENT: 5,
+  REPAIR_BASE_COST: 20,
+  REPAIR_HP: 20,
+  REPAIR_COST_INCREMENT: 10,
+  REPAIR_COOLDOWN: 20,
+  FOG_TOWER_MAX_PER_PLAYER: 1,
+  FOG_TOWER_MAX_LEVEL: 5,
+  FOG_TOWER_INFRARED_VISION_SEC: 3,
+  /** 升至 2/3/4/5 级消耗（J） */
+  FOG_TOWER_UPGRADE_COSTS: [10, 20, 40, 80],
 };
 
 export const ELEMENT_DEFAULTS = {
@@ -98,6 +151,7 @@ export const ELEMENT_DEFAULTS = {
   solar: { hp: 50, energyPer10s: 10, conversionEnergy: 30 },
   lead: { hp: 9999 },
   attack_tower: { hp: 80, angle: 0 },
+  fog_tower: { hp: 40, level: 1 },
   beacon: { activationThreshold: 10 },
 };
 

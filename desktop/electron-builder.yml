@@ -1,0 +1,22 @@
+appId: top.udclass.phyfog
+productName: PhyFog Radiant War
+copyright: Copyright © PhyFog
+directories:
+  output: dist
+  buildResources: build
+files:
+  - main.js
+  - preload.js
+  - www/**/*
+extraFiles:
+  - from: taptap
+    to: .taptap
+    filter:
+      - meta.json
+win:
+  signAndEditExecutable: false
+  target:
+    - target: dir
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-${os}-${arch}.${ext}

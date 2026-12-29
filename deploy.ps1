@@ -93,8 +93,12 @@ function Resolve-SshKeyPath([object]$cfg) {
 function Get-DefaultUploadItems() {
     return @(
         "public",
+        "maps",
         "server.js",
         "serverGame.mjs",
+        "db.js",
+        "authRoutes.js",
+        "matchmaking.js",
         "package.json",
         "package-lock.json",
         "map-editor.html"

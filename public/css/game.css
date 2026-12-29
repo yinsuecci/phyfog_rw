@@ -205,6 +205,113 @@ body {
 
 .entry-btns { display: flex; gap: 12px; justify-content: center; margin-bottom: 20px; }
 
+.auth-panel {
+  width: min(360px, 92vw);
+  margin: 0 auto 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  box-shadow: var(--glow);
+}
+
+.auth-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.auth-tab {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.auth-tab.active {
+  border-color: var(--accent);
+  color: var(--text);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-form input {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.auth-logged-in {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-user-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.auth-stats {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.auth-stats strong {
+  color: var(--accent);
+  font-size: 15px;
+}
+
+.match-btn {
+  display: block;
+  width: min(360px, 92vw);
+  margin: 0 auto 8px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  border: none;
+  color: #111;
+  font-weight: 700;
+}
+
+.match-btn.is-searching {
+  opacity: 0.85;
+  animation: pulse-match 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse-match {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.02); }
+}
+
+.match-status {
+  text-align: center;
+  font-size: 13px;
+  color: var(--accent);
+  margin: 0 0 12px;
+}
+
+.guest-hint {
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 0 16px;
+  line-height: 1.5;
+}
+
 .panel {
   background: var(--card);
   border: 1px solid var(--border);
@@ -309,6 +416,9 @@ body {
   border-radius: 16px;
   padding: 32px;
   min-width: 360px;
+  max-width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   box-shadow: var(--glow);
 }
 
@@ -331,14 +441,115 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.player-list { list-style: none; margin-bottom: 16px; }
+.player-list {
+  list-style: none;
+  margin-bottom: 12px;
+  max-height: 200px;
+  min-height: 48px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+  flex-shrink: 0;
+}
 
 .player-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.player-list li + li { border-top: 1px solid var(--border); }
+
+.player-list .player-list-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.player-list .btn-kick {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.lobby-room-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.lobby-slot-guide { margin-bottom: 8px; font-size: 12px; }
   display: flex;
   justify-content: space-between;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   font-size: 14px;
+}
+
+.lobby-slot-section { margin-bottom: 16px; }
+
+.lobby-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.lobby-slot-btn {
+  padding: 10px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lobby-slot-btn.selected {
+  border-color: var(--accent);
+  background: #1f3a5f44;
+  color: var(--accent);
+}
+
+.lobby-slot-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lobby-slot-observer {
+  grid-column: 1 / -1;
+}
+
+.lobby-map-section {
+  margin-bottom: 16px;
+  padding: 12px;
+  background: var(--panel);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.lobby-map-status {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.lobby-map-status.loaded {
+  color: var(--accent);
+}
+
+.lobby-map-load {
+  margin-top: 4px;
 }
 
 .ready-tag { color: var(--success); font-size: 12px; }
@@ -517,14 +728,62 @@ body {
   padding: 12px;
 }
 
-.sidebar-block { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
-.sidebar-block h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 10px; }
+.sidebar-block { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.sidebar-block h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 6px; }
+.sidebar-build .btn-grid { gap: 4px; }
+.unit-action-btns { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.sidebar-unit .info-panel { margin-top: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: rgba(15, 20, 25, 0.5); }
+.sidebar-unit .info-panel-body { font-size: 12px; line-height: 1.5; }
+
+.aim-dial-stack {
+  position: absolute;
+  right: 14px;
+  bottom: 16px;
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.aim-fine-tune {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  width: 148px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  z-index: 6;
+  pointer-events: auto;
+}
+
+.aim-nudge-btn {
+  min-width: 44px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(15, 20, 25, 0.92);
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.aim-nudge-btn:active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 
 .btn-grid { display: flex; flex-direction: column; gap: 6px; }
 
 .band-btn, .build-btn {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
   padding: 8px 10px;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -533,11 +792,19 @@ body {
   font-size: 12px;
   cursor: pointer;
   text-align: left;
+  min-height: 52px;
 }
 
 .band-btn.active, .build-btn.active { border-color: var(--accent); background: #1f3a5f44; color: var(--accent); }
 
-.band-btn .cost { color: var(--muted); font-size: 11px; }
+.band-btn.disabled,
+.band-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.band-btn .cost, .build-btn .cost { color: var(--muted); font-size: 10px; line-height: 1.2; }
 
 .slider-row { margin-top: 8px; }
 .slider-row label { font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px; }
@@ -819,12 +1086,21 @@ body {
 }
 
 /* 瞄准圆盘 */
+.aim-dial-stack .aim-dial {
+  position: relative;
+  right: auto;
+  bottom: auto;
+}
+
 .aim-dial {
   position: absolute;
   right: 14px;
   bottom: 88px;
   width: 148px;
   height: 148px;
+  --dial-inset: 22px;
+  /* 按钮中心落在圆环外缘（勿写 var(calc(...)) + 2px，部分浏览器会整段 transform 失效） */
+  --snap-outer: calc(50% - var(--dial-inset) + 2px);
   z-index: 22;
   touch-action: none;
   user-select: none;
@@ -832,14 +1108,14 @@ body {
 }
 
 .aim-dial-ring,
-.aim-dial-arrows,
 .aim-dial-arrows .aim-snap-btn {
   pointer-events: auto;
 }
 
 .aim-dial-ring {
   position: absolute;
-  inset: 22px;
+  inset: var(--dial-inset, 22px);
+  z-index: 1;
   border-radius: 50%;
   border: 2px solid rgba(88, 166, 255, 0.45);
   background: rgba(13, 17, 23, 0.88);
@@ -858,9 +1134,18 @@ body {
 
 .aim-dial-hint {
   position: absolute;
-  font-size: 10px;
+  left: 50%;
+  bottom: 14%;
+  top: auto;
+  transform: translateX(-50%);
+  width: 88%;
+  text-align: center;
+  font-size: 9px;
+  line-height: 1.25;
+  white-space: nowrap;
   color: var(--muted);
   pointer-events: none;
+  z-index: 2;
 }
 
 .aim-dial.is-aiming .aim-dial-hint { opacity: 0; }
@@ -874,29 +1159,28 @@ body {
 
 .aim-dial-indicator span {
   position: absolute;
-  left: calc(50% + 6px);
-  top: 50%;
+  left: 50%;
+  top: 2px;
+  margin-left: -8px;
   width: 0;
   height: 0;
-  margin-top: -7px;
-  border-top: 7px solid transparent;
-  border-bottom: 7px solid transparent;
-  border-left: 14px solid var(--accent);
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-bottom: 14px solid var(--accent);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 }
 
 .aim-dial-arrows {
   position: absolute;
   inset: 0;
+  z-index: 3;
+  pointer-events: none;
 }
 
 .aim-dial-arrows .aim-snap-btn {
   position: absolute;
-  left: 50%;
-  top: 50%;
   width: 22px;
   height: 22px;
-  margin: -11px;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -905,14 +1189,18 @@ body {
   font-size: 10px;
   line-height: 1;
   cursor: pointer;
-  transform: rotate(var(--pos, 90deg)) translateY(-62px) rotate(calc(-1 * var(--pos, 90deg)));
+  pointer-events: auto;
+  z-index: 5;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
 .aim-dial-arrows .aim-snap-btn span {
-  display: block;
-  transform: rotate(0deg);
+  display: inline-block;
+  line-height: 22px;
+  text-align: center;
+  transform: rotate(calc((var(--game-deg, 0) + 90) * 1deg));
 }
 
 .aim-dial-arrows .aim-snap-btn.active,
@@ -928,7 +1216,7 @@ body {
 }
 
 .mirror-build-dial .aim-dial-indicator span {
-  border-left-color: #f59e0b;
+  border-bottom-color: #f59e0b;
 }
 
 /* 新手教程 */
@@ -1076,6 +1364,11 @@ body {
   animation: radioRadarFlash 0.45s ease-out 2;
 }
 
+.radio-radar.is-sent.is-ping {
+  border-color: #34d399;
+  box-shadow: 0 0 24px rgba(52, 211, 153, 0.5), inset 0 0 12px rgba(52, 211, 153, 0.12);
+}
+
 @keyframes radioRadarFlash {
   0% { transform: scale(1); filter: brightness(1); }
   35% { transform: scale(1.04); filter: brightness(1.35); }
@@ -1085,6 +1378,338 @@ body {
 .hud-left { display: flex; gap: 20px; }
 .hud-item { color: var(--muted); }
 .hud-item strong { color: var(--text); }
+.physics-mode-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #e0f2fe, #f0fdf4);
+  color: #0369a1;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #bae6fd;
+  letter-spacing: 0.02em;
+}
+
+/* ── 仿真光学版浅色调主题 ── */
+body.physics-simulation {
+  --sim-bg: #f8fafc;
+  --sim-panel: #ffffff;
+  --sim-border: #e2e8f0;
+  --sim-text: #0f172a;
+  --sim-muted: #64748b;
+  --sim-accent: #0284c7;
+  --sim-accent-soft: #e0f2fe;
+}
+
+body.physics-simulation .game-sidebar {
+  background: var(--sim-panel);
+  border-color: var(--sim-border);
+  color: var(--sim-text);
+}
+
+body.physics-simulation .game-sidebar h3 {
+  color: #334155;
+  border-bottom-color: var(--sim-border);
+}
+
+body.physics-simulation .game-sidebar .hint,
+body.physics-simulation .sim-panel-note {
+  color: var(--sim-muted);
+}
+
+body.physics-simulation .canvas-wrap {
+  background: var(--sim-bg);
+}
+
+body.physics-simulation .game-hud {
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom-color: var(--sim-border);
+}
+
+body.physics-simulation .hud-item {
+  color: var(--sim-muted);
+}
+
+body.physics-simulation .hud-item strong {
+  color: var(--sim-text);
+}
+
+body.physics-simulation .build-btn {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+body.physics-simulation .build-btn.active {
+  background: var(--sim-accent-soft);
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
+body.physics-simulation .btn.secondary {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+body.physics-simulation .info-panel {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+body.physics-simulation .sim-panel {
+  background: linear-gradient(180deg, #f0f9ff 0%, #f8fafc 100%);
+  border: 1px solid #bae6fd;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 8px;
+}
+
+body.physics-simulation .sim-panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+body.physics-simulation .sim-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0369a1;
+  flex: 1;
+}
+
+body.physics-simulation .sim-panel-head strong {
+  font-size: 18px;
+  color: #0c4a6e;
+}
+
+body.physics-simulation .sim-unit {
+  font-size: 12px;
+  color: #64748b;
+}
+
+body.physics-simulation .sim-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #475569;
+  margin-right: 12px;
+  margin-top: 6px;
+}
+
+body.physics-simulation .sim-build-hint {
+  margin-top: 8px;
+  font-size: 11px;
+}
+
+body.physics-simulation .sim-spread-label {
+  display: block;
+  font-size: 12px;
+  color: #475569;
+  margin: 8px 0 4px;
+}
+
+body.physics-simulation #beamSpread {
+  width: 100%;
+  accent-color: #0284c7;
+}
+
+body.physics-simulation .game-sidebar > .sidebar-block:first-child {
+  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 8px;
+}
+
+body.physics-simulation .band-btn {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+body.physics-simulation .band-btn.active {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
+body.physics-simulation .band-btn .cost {
+  color: #64748b;
+}
+
+body.physics-simulation .visible-slider-rail {
+  background: #e2e8f0;
+}
+
+body.physics-simulation .visible-slider-fill {
+  background: linear-gradient(90deg, #fbbf24, #f97316);
+}
+
+body.physics-simulation .btn.fire {
+  background: linear-gradient(135deg, #fb923c, #f97316);
+  box-shadow: 0 2px 8px rgba(249, 115, 22, 0.25);
+}
+
+body.physics-simulation #radioPanel {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+body.physics-simulation .radio-opt {
+  color: #475569;
+}
+
+body.physics-simulation #radioPanel input[type="text"],
+body.physics-simulation #radioPanel input[type="number"] {
+  background: #fff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+body.physics-simulation .aim-dial.beam-dial-mode .aim-dial-arrows .aim-snap-btn {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #94a3b8;
+  color: #475569;
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.12);
+}
+
+body.physics-simulation .aim-dial.beam-dial-mode .aim-dial-arrows .aim-snap-btn.active,
+body.physics-simulation .aim-dial.beam-dial-mode .aim-dial-arrows .aim-snap-btn:hover {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
+/* 仿真双针瞄准圆盘 → 单针 + 滑条张角 */
+.aim-dial.beam-dial-mode .aim-dial-indicator-center {
+  display: block;
+}
+
+.aim-dial.beam-dial-mode .aim-dial-indicator-upper,
+.aim-dial.beam-dial-mode .aim-dial-indicator-lower,
+.aim-dial.beam-dial-mode .beam-dial-wedge {
+  display: none !important;
+}
+
+.aim-dial:not(.beam-dial-mode) .aim-dial-indicator-upper,
+.aim-dial:not(.beam-dial-mode) .aim-dial-indicator-lower,
+.aim-dial:not(.beam-dial-mode) .beam-dial-wedge {
+  display: none;
+}
+
+body.physics-simulation .aim-dial.beam-dial-mode .aim-dial-ring {
+  border-color: #93c5fd;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(255,255,255,0.8);
+}
+
+body.physics-simulation .aim-dial.beam-dial-mode.is-aiming .aim-dial-ring {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
+}
+
+/* γ 射线：仿真内使用经典单针圆盘，样式与张角圆盘一致 */
+body.physics-simulation .aim-dial:not(.beam-dial-mode) .aim-dial-ring {
+  border-color: #93c5fd;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(255,255,255,0.8);
+}
+
+body.physics-simulation .aim-dial:not(.beam-dial-mode).is-aiming .aim-dial-ring {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
+}
+
+body.physics-simulation .aim-dial:not(.beam-dial-mode) .aim-dial-arrows .aim-snap-btn {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #94a3b8;
+  color: #475569;
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.12);
+}
+
+body.physics-simulation .aim-dial:not(.beam-dial-mode) .aim-dial-arrows .aim-snap-btn.active,
+body.physics-simulation .aim-dial:not(.beam-dial-mode) .aim-dial-arrows .aim-snap-btn:hover {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
+.beam-dial-wedge {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from var(--beam-upper, -15deg),
+    rgba(14, 165, 233, 0.18) 0deg,
+    rgba(14, 165, 233, 0.18) calc(var(--beam-spread, 15deg)),
+    transparent calc(var(--beam-spread, 15deg))
+  );
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+.aim-dial-indicator-upper,
+.aim-dial-indicator-lower {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 46%;
+  margin-left: -1px;
+  margin-top: -46%;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.aim-dial-indicator-upper span,
+.aim-dial-indicator-lower span {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.aim-dial-indicator-upper {
+  color: #ea580c;
+}
+
+.aim-dial-indicator-upper span {
+  text-shadow: 0 0 4px #fff;
+}
+
+.aim-dial-indicator-lower {
+  color: #0284c7;
+}
+
+.aim-dial-indicator-lower span {
+  text-shadow: 0 0 4px #fff;
+}
+
+.aim-dial-indicator-upper::after,
+.aim-dial-indicator-lower::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  height: 55%;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+body.physics-simulation .aim-dial-hint {
+  color: #64748b;
+  font-size: 9px;
+}
 
 .hud-right { display: flex; gap: 8px; }
 
@@ -1348,20 +1973,46 @@ body {
     display: flex;
   }
 
-  .aim-dial,
+  .aim-dial-stack {
+    top: 52px;
+    bottom: auto;
+    right: 8px;
+    left: auto;
+  }
+
+  .aim-dial-stack .aim-dial {
+    width: 132px;
+    height: 132px;
+    --dial-inset: 18px;
+    --snap-outer: calc(50% - var(--dial-inset) + 2px);
+  }
+
   .mirror-build-dial {
     top: 52px;
     bottom: auto;
     width: 132px;
     height: 132px;
+    --dial-inset: 18px;
+    --snap-outer: calc(50% - var(--dial-inset) + 2px);
     right: 8px;
     left: auto;
   }
 
-  .aim-dial-ring { inset: 18px; }
+  .aim-dial-stack .aim-fine-tune {
+    width: 132px;
+  }
+
+  .aim-dial-ring { inset: var(--dial-inset, 18px); }
 
   .aim-dial-arrows .aim-snap-btn {
-    transform: rotate(var(--pos, 90deg)) translateY(-54px) rotate(calc(-1 * var(--pos, 90deg)));
+    width: 36px;
+    height: 36px;
+    font-size: 12px;
+    z-index: 6;
+  }
+
+  .aim-dial-arrows .aim-snap-btn span {
+    line-height: 36px;
   }
 
   .hint { font-size: 10px; }

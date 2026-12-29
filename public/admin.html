@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PhyFog 管理后台</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    .sub { color: var(--muted); margin-bottom: 24px; font-size: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      max-width: 960px;
+    }
+    .login-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 320px;
+    }
+    input {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+    }
+    button {
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: none;
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .err { color: #f87171; font-size: 13px; min-height: 1.2em; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 500; }
+    .online { color: var(--ok); }
+    .offline { color: var(--muted); }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .hidden { display: none !important; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <h1>PhyFog 管理后台</h1>
+  <p class="sub"><a href="/">← 返回游戏</a></p>
+
+  <div id="loginCard" class="card">
+    <h2>管理员登录</h2>
+    <div class="login-form">
+      <input id="adminUser" type="text" placeholder="用户名" autocomplete="username">
+      <input id="adminPass" type="password" placeholder="密码" autocomplete="current-password">
+      <button type="button" id="btnAdminLogin">登录</button>
+      <p id="loginErr" class="err"></p>
+    </div>
+  </div>
+
+  <div id="dashCard" class="card hidden">
+    <div class="toolbar">
+      <div>
+        <strong id="adminWelcome"></strong>
+        <span style="color:var(--muted);font-size:13px;margin-left:8px" id="userCount"></span>
+      </div>
+      <div>
+        <button type="button" class="secondary" id="btnRefresh">刷新</button>
+        <button type="button" class="secondary" id="btnAdminLogout">退出</button>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>用户名</th>
+          <th>角色</th>
+          <th>段位</th>
+          <th>金币</th>
+          <th>在线</th>
+          <th>注册时间</th>
+        </tr>
+      </thead>
+      <tbody id="userTableBody"></tbody>
+    </table>
+  </div>
+
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>

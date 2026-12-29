@@ -50,6 +50,17 @@ function buildClockPayload(room, seq) {
     gameTime: gl.gameTime,
     paused: gl.paused,
     winner: gl.winner,
+    activeSoundWaves: (gl.activeSoundWaves || []).filter((w) => w.active).map((w) => ({
+      id: w.id,
+      shooterIdx: w.shooterIdx,
+      ox: w.ox,
+      oy: w.oy,
+      angle: w.angle,
+      front: w.front,
+      length: w.length,
+      speed: w.speed,
+      active: w.active,
+    })),
   };
 }
 
@@ -110,7 +121,16 @@ export function markRoomDirty(room) {
 export async function startRoomGame(room) {
   const GameLogic = await loadGameLogic();
   room.gameLogic = new GameLogic(room.mapData, null);
-  room.gameLogic.setNicknames(lobbyNicknames(room));
+  const lobbyPlayers = room.players
+    .filter((p) => !p.disconnected && !p.isLobbyObserver && p.playerIndex != null)
+    .map((p) => ({
+      playerIndex: p.playerIndex,
+      nickname: p.nickname,
+      isLobbyObserver: false,
+    }));
+  room.gameLogic.setNicknames(lobbyPlayers);
+  room.gameLogic.applyLobbyRoles(room.players.filter((p) => !p.disconnected));
+  room.gameLogic.resetSurrenderVotes?.();
   room.gameLogic.paused = !!room.paused;
   room.stateSeq = 0;
   room._simAccumulator = 0;
@@ -139,7 +159,7 @@ export function handleRoomAction(room, playerIndex, action) {
     return { ok: false, error: '游戏已暂停' };
   }
   const player = room.gameLogic.players[playerIndex];
-  if (!player?.alive) {
+  if (!player?.alive || player.isObserver) {
     return { ok: false, error: '玩家不可用' };
   }
   if (!action?.type) {
@@ -182,7 +202,7 @@ export function getRejoinState(room, playerIndex) {
 }
 
 /** 固定步长仿真 + 时钟广播；全量快照按需 */
-export function tickRooms(rooms, io) {
+export function tickRooms(rooms, io, onReturnLobby) {
   const now = Date.now();
 
   for (const [code, room] of rooms) {
@@ -190,6 +210,19 @@ export function tickRooms(rooms, io) {
 
     if (room.paused || room.gameLogic.winner != null) {
       broadcastClock(io, code, room);
+      if (room.gameLogic.winner != null && !room._returnLobbyScheduled) {
+        room._returnLobbyScheduled = true;
+        setTimeout(() => {
+          room.gameStarted = false;
+          room.paused = false;
+          stopRoomGame(room);
+          room.players.forEach((p) => {
+            p.ready = p.isLobbyObserver ? true : false;
+          });
+          io.to(code).emit('game:return-lobby');
+          onReturnLobby?.(code);
+        }, 6000);
+      }
       continue;
     }
 

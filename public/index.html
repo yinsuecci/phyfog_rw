@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>PhyFog 光学辐射对战</title>
-  <link rel="stylesheet" href="css/game.css">
+  <link rel="stylesheet" href="css/game.css?v=20250621e">
 </head>
 <body>
 
@@ -21,31 +21,56 @@
       <span id="connStatus" class="conn-status">连接中…</span>
     </div>
 
+    <div id="authPanel" class="auth-panel">
+      <div id="authLoggedOut">
+        <div class="auth-tabs">
+          <button type="button" id="authTabLogin" class="auth-tab active">登录</button>
+          <button type="button" id="authTabRegister" class="auth-tab">注册</button>
+        </div>
+        <div id="authLoginForm" class="auth-form">
+          <input id="authLoginUser" type="text" placeholder="用户名" maxlength="16" autocomplete="username">
+          <input id="authLoginPass" type="password" placeholder="密码" autocomplete="current-password">
+          <button type="button" id="btnAuthLogin" class="btn primary full">登录</button>
+        </div>
+        <div id="authRegisterForm" class="auth-form hidden">
+          <input id="authRegUser" type="text" placeholder="用户名（3–16 字符）" maxlength="16" autocomplete="username">
+          <input id="authRegPass" type="password" placeholder="密码（至少 6 位）" autocomplete="new-password">
+          <button type="button" id="btnAuthRegister" class="btn primary full">注册</button>
+        </div>
+      </div>
+      <div id="authLoggedIn" class="auth-logged-in hidden">
+        <div class="auth-user-line">
+          <span id="authWelcome">欢迎</span>
+          <button type="button" id="btnLogout" class="btn small secondary">退出</button>
+        </div>
+        <div id="authStats" class="auth-stats">
+          金币 <strong id="authCoins">0</strong>
+          · 段位 <strong id="authRating">1000</strong>
+        </div>
+      </div>
+    </div>
+
+    <button type="button" id="btnQuickMatch" class="btn match-btn hidden">随机匹配（排位）</button>
+    <p id="matchStatus" class="match-status hidden"></p>
+      <p class="guest-hint">游客可直接开房间 / 加房间，不计段位与金币</p>
+      <p class="guest-hint">创建房间后在大厅载入地图，再选择 P1/P2… 或观察者席位</p>
+
     <div class="entry-btns">
       <button id="btnCreate" class="btn primary">创建房间</button>
       <button id="btnJoin" class="btn secondary">加入房间</button>
     </div>
     <div id="createPanel" class="panel hidden">
-      <p class="panel-guide">① 导入地图  ② 创建房间获得房间号  ③ 把<strong>房间号</strong>发给其他玩家</p>
+      <p class="panel-guide">① 输入昵称创建房间  ② 在大厅载入地图  ③ 把<strong>房间号</strong>发给其他玩家</p>
       <input id="nicknameCreate" type="text" placeholder="昵称" maxlength="16">
-      <label class="file-label">
-        <input id="mapFile" type="file" accept=".json" hidden>
-        <span>📂 导入地图 JSON</span>
-      </label>
-      <span id="mapFileName" class="file-name">未选择文件</span>
-      <p class="team-pick-heading">选择你的队伍</p>
-      <div id="createTeamPick" class="team-pick-grid hidden"></div>
       <button id="btnDoCreate" class="btn primary full">创建房间</button>
     </div>
     <div id="joinPanel" class="panel hidden">
       <p class="panel-guide">① 向房主索要 <strong>6 位房间号</strong>  ② 输入昵称和房间号加入</p>
       <input id="nicknameJoin" type="text" placeholder="昵称" maxlength="16">
       <input id="roomCodeInput" type="text" placeholder="6位房间号" maxlength="6" inputmode="numeric" pattern="[0-9]{6}">
-      <p class="team-pick-heading">选择你的队伍</p>
-      <div id="joinTeamPick" class="team-pick-grid hidden"></div>
       <button id="btnDoJoin" class="btn primary full">加入房间</button>
     </div>
-    <a href="/map-editor.html" class="link">打开地图编辑器 →</a>
+    <a id="mapEditorLink" href="/map-editor.html" class="link">打开地图编辑器 →</a>
   </div>
 </section>
 
@@ -74,7 +99,23 @@
       <span>房间号（告知其他玩家）</span>
       <strong id="lobbyRoomCode">------</strong>
     </div>
+    <div id="lobbyMapSection" class="lobby-map-section">
+      <div id="lobbyMapStatus" class="lobby-map-status">尚未载入地图</div>
+      <label id="lobbyMapLoadLabel" class="file-label lobby-map-load hidden">
+        <input id="lobbyMapFile" type="file" accept=".json" hidden>
+        <span>📂 载入地图 JSON</span>
+      </label>
+      <span id="lobbyMapFileName" class="file-name"></span>
+    </div>
     <ul id="playerList" class="player-list"></ul>
+    <div id="lobbyRoomActions" class="lobby-room-actions">
+      <button type="button" id="btnDissolveRoom" class="btn danger full hidden">解散房间</button>
+      <button type="button" id="btnLeaveRoom" class="btn secondary full hidden">离开房间</button>
+    </div>
+    <div id="lobbySlotSection" class="lobby-slot-section">
+      <p class="panel-guide lobby-slot-guide">选择席位</p>
+      <div id="lobbySlotPick" class="lobby-slot-grid"></div>
+    </div>
     <button id="btnReady" class="btn secondary full">准备</button>
     <button id="btnStartGame" class="btn primary full" style="display:none">开始游戏</button>
   </div>
@@ -124,18 +165,40 @@
       <div id="buildButtons" class="btn-grid build-grid"></div>
       <div id="buildEnergyPanel" class="slider-row hidden">
         <label>投入能量 <span id="buildEnergyVal">20J</span></label>
-        <input id="buildEnergy" type="range" min="5" max="100" value="20">
+        <input id="buildEnergy" type="range" min="20" max="100" value="20" step="1">
       </div>
       <div id="lensBuildPanel" class="slider-row hidden">
         <label>透镜焦距 <span id="lensBuildFocalVal">5</span> 格</label>
         <input id="lensBuildFocal" type="range" min="2" max="10" value="5">
       </div>
-      <p class="hint">平面镜用右下角圆盘调方向 · 透镜可调焦距 · 点击格子放置</p>
+      <div id="simBuildPanel" class="slider-row sim-panel hidden">
+        <div class="sim-panel-head">
+          <span class="sim-panel-title">光束扇形</span>
+          <strong id="beamSpreadVal">15</strong><span class="sim-unit">°</span>
+        </div>
+        <label class="sim-spread-label">张角调节</label>
+        <input id="beamSpread" type="range" min="5" max="30" value="15">
+        <label class="sim-check"><input type="checkbox" id="showSimNormals"> 法线</label>
+        <label class="sim-check"><input type="checkbox" id="showSimFoci" checked> 焦点</label>
+      </div>
     </div>
-    <div class="sidebar-block">
+    <div class="sidebar-block sidebar-unit">
+      <h3>选中单位</h3>
+      <div id="unitActionPanel" class="info-panel hidden">
+        <div id="unitActionText" class="info-panel-body"></div>
+        <div class="unit-action-btns">
+          <button type="button" id="btnRepairUnit" class="btn secondary full">维修</button>
+          <button type="button" id="btnSellBuilding" class="btn secondary full hidden">变卖 (60%)</button>
+        </div>
+      </div>
+    </div>
+    <div class="sidebar-block sidebar-view">
       <h3>视角</h3>
       <button id="btnSwitchMain" class="btn secondary full">🏠 主光塔</button>
-      <button id="btnRelocateMain" class="btn secondary full">↔ 主光塔易位 (40J)</button>
+      <button id="btnRelocateMain" class="btn secondary full">↔ 主光塔易位</button>
+      <label id="aimPreviewToggleWrap" class="sim-check hidden">
+        <input type="checkbox" id="showAimPreview" checked> 显示镜面瞄准线
+      </label>
       <div id="solarInfoPanel" class="info-panel hidden">
         <div class="info-panel-title">☀ 太阳能板</div>
         <div id="solarInfoText" class="info-panel-body"></div>
@@ -145,8 +208,17 @@
         <div id="opticsInfoText" class="info-panel-body"></div>
         <button type="button" id="btnUpgradeOptics" class="btn secondary full">紫外线镀膜 (10J)</button>
       </div>
+      <div id="fogTowerInfoPanel" class="info-panel hidden">
+        <div class="info-panel-title">🌫 迷雾塔</div>
+        <div id="fogTowerInfoText" class="info-panel-body"></div>
+        <button type="button" id="btnUpgradeFogTower" class="btn secondary full hidden">升级迷雾塔</button>
+      </div>
+      <div id="mediumInfoPanel" class="info-panel hidden">
+        <div class="info-panel-title">🧪 介质</div>
+        <div id="mediumInfoText" class="info-panel-body"></div>
+      </div>
       <div id="attackTowerList" class="tower-list"></div>
-      <p class="hint">在视野内点击格子建设 · 点击透镜显示聚焦圈 · 双指缩放 · 单指拖屏</p>
+      <p class="hint tower-hotkey-hint">数字键 1–9、0 切换对应序号进攻塔</p>
     </div>
   </aside>
 
@@ -154,6 +226,7 @@
     <header class="game-hud">
       <div class="hud-left">
         <span class="hud-item">房间 <strong id="gameRoomCode">------</strong></span>
+        <span id="physicsModeBadge" class="hud-item physics-mode-badge hidden">模拟版</span>
         <span class="hud-item">能量 <strong id="hudEnergy">100.0 J</strong></span>
         <span class="hud-item">时间 <strong id="hudTime">00:00</strong></span>
       </div>
@@ -165,6 +238,7 @@
         </div>
       </div>
       <div id="hostControls" class="hud-right">
+        <button id="btnSurrender" class="btn small danger hidden">投降</button>
         <button id="btnPause" class="btn small">暂停</button>
         <button id="btnReturnLobby" class="btn small danger">返回大厅</button>
       </div>
@@ -209,12 +283,32 @@
       </div>
       <button type="button" class="touch-btn" id="btnZoomIn" aria-label="放大">+</button>
     </div>
-    <!-- 瞄准圆盘：长按拖转 + 八方向锁定 -->
-    <div id="aimDial" class="aim-dial" aria-label="瞄准控制">
-      <div class="aim-dial-arrows" id="aimDialArrows"></div>
-      <div class="aim-dial-ring" id="aimDialRing">
-        <div class="aim-dial-indicator" id="aimDialIndicator"><span></span></div>
-        <span class="aim-dial-hint">长按瞄准</span>
+    <div class="aim-dial-stack">
+      <!-- 瞄准圆盘：经典单针 / 仿真张角 -->
+      <div id="aimDial" class="aim-dial" aria-label="瞄准控制">
+        <div class="aim-dial-ring" id="aimDialRing">
+          <div class="beam-dial-wedge" aria-hidden="true"></div>
+          <div class="aim-dial-indicator aim-dial-indicator-center" id="aimDialIndicator"><span></span></div>
+          <div class="aim-dial-indicator aim-dial-indicator-upper" id="aimDialUpper"><span>▲</span></div>
+          <div class="aim-dial-indicator aim-dial-indicator-lower" id="aimDialLower"><span>▼</span></div>
+          <span class="aim-dial-hint" id="aimDialHint">长按瞄准</span>
+        </div>
+        <div class="aim-dial-arrows" id="aimDialArrows">
+          <button type="button" class="aim-snap-btn" data-deg="0" style="--game-deg: 0" aria-label="0°"><span>▲</span></button>
+          <button type="button" class="aim-snap-btn" data-deg="45" style="--game-deg: 45" aria-label="45°"><span>▲</span></button>
+          <button type="button" class="aim-snap-btn" data-deg="90" style="--game-deg: 90" aria-label="90°"><span>▲</span></button>
+          <button type="button" class="aim-snap-btn" data-deg="135" style="--game-deg: 135" aria-label="135°"><span>▲</span></button>
+          <button type="button" class="aim-snap-btn" data-deg="180" style="--game-deg: 180" aria-label="180°"><span>▲</span></button>
+          <button type="button" class="aim-snap-btn" data-deg="225" style="--game-deg: 225" aria-label="225°"><span>▲</span></button>
+          <button type="button" class="aim-snap-btn" data-deg="270" style="--game-deg: 270" aria-label="270°"><span>▲</span></button>
+          <button type="button" class="aim-snap-btn" data-deg="315" style="--game-deg: 315" aria-label="315°"><span>▲</span></button>
+        </div>
+      </div>
+      <div id="aimFineTune" class="aim-fine-tune" aria-label="瞄准微调">
+        <button type="button" id="btnAimNudgeM2" class="aim-nudge-btn">-2°</button>
+        <button type="button" id="btnAimNudgeM1" class="aim-nudge-btn">-1°</button>
+        <button type="button" id="btnAimNudgeP1" class="aim-nudge-btn">+1°</button>
+        <button type="button" id="btnAimNudgeP2" class="aim-nudge-btn">+2°</button>
       </div>
     </div>
     <!-- 建设平面镜：镜面方向圆盘（与瞄准圆盘相同交互） -->
@@ -240,7 +334,31 @@
   </div>
 </section>
 
-<script src="/socket.io/socket.io.js"></script>
-<script type="module" src="js/main.js"></script>
+<script>
+(function () {
+  function bootMain() {
+    var m = document.createElement('script');
+    m.type = 'module';
+    m.src = 'js/main.js?v=20250622i';
+    document.body.appendChild(m);
+  }
+  var base = (window.phyfogDesktop && window.phyfogDesktop.serverUrl)
+    ? String(window.phyfogDesktop.serverUrl).replace(/\/$/, '')
+    : '';
+  var s = document.createElement('script');
+  s.src = base ? (base + '/socket.io/socket.io.js') : '/socket.io/socket.io.js';
+  s.onload = bootMain;
+  s.onerror = function () {
+    var f = document.createElement('script');
+    f.src = 'vendor/socket.io.min.js';
+    f.onload = bootMain;
+    f.onerror = function () {
+      console.error('Failed to load socket.io client');
+    };
+    document.body.appendChild(f);
+  };
+  document.body.appendChild(s);
+})();
+</script>
 </body>
 </html>

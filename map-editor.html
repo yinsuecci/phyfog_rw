@@ -244,19 +244,41 @@
       font-variant-numeric: tabular-nums;
     }
 
+    .medium-pick-btn {
+      flex: 0 0 auto;
+      min-width: 72px;
+      padding: 5px 10px;
+      font-size: 11px;
+      border: 2px solid var(--border);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+
+    .medium-pick-btn.active {
+      font-weight: 600;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+    }
+
     .mirror-angle-dial-wrap {
       display: flex;
       justify-content: center;
-      margin: 4px 0 10px;
+      margin: 4px 0 6px;
+      overflow: visible;
     }
 
     .mirror-param-dial.aim-dial {
       position: relative;
-      width: 132px;
-      height: 132px;
+      width: 148px;
+      height: 148px;
+      --dial-inset: 22px;
+      --snap-outer: calc(50% - var(--dial-inset) + 2px);
       pointer-events: auto;
       touch-action: none;
       user-select: none;
+      overflow: visible;
     }
 
     .mirror-param-dial .aim-dial-ring,
@@ -267,7 +289,8 @@
 
     .mirror-param-dial .aim-dial-ring {
       position: absolute;
-      inset: 18px;
+      inset: var(--dial-inset, 22px);
+      z-index: 1;
       border-radius: 50%;
       border: 2px solid rgba(88, 166, 255, 0.45);
       background: rgba(13, 17, 23, 0.88);
@@ -302,44 +325,75 @@
 
     .mirror-param-dial .aim-dial-indicator span {
       position: absolute;
-      left: calc(50% + 5px);
-      top: 50%;
+      left: 50%;
+      top: 2px;
+      margin-left: -8px;
       width: 0;
       height: 0;
-      margin-top: -6px;
-      border-top: 6px solid transparent;
-      border-bottom: 6px solid transparent;
-      border-left: 12px solid var(--accent);
+      border-left: 8px solid transparent;
+      border-right: 8px solid transparent;
+      border-bottom: 14px solid var(--accent);
       filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
     }
 
     .mirror-param-dial .aim-dial-arrows {
       position: absolute;
       inset: 0;
+      z-index: 3;
+      pointer-events: none;
+      overflow: visible;
     }
 
     .mirror-param-dial .aim-dial-arrows .aim-snap-btn {
       position: absolute;
       left: 50%;
       top: 50%;
-      width: 20px;
-      height: 20px;
-      margin: -10px;
+      width: 22px;
+      height: 22px;
+      margin: -11px;
       padding: 0;
       border: 1px solid var(--border);
       border-radius: 6px;
       background: rgba(15, 20, 25, 0.92);
       color: var(--text-muted);
-      font-size: 9px;
+      font-size: 10px;
       line-height: 1;
       cursor: pointer;
-      transform: rotate(var(--pos, 90deg)) translateY(-54px) rotate(calc(-1 * var(--pos, 90deg)));
+      pointer-events: auto;
+      z-index: 5;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
       touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
     }
 
     .mirror-param-dial .aim-dial-arrows .aim-snap-btn span {
       display: block;
+      transform: rotate(calc((var(--game-deg, 0) + 90) * 1deg));
+    }
+
+    .mirror-fine-tune {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      margin: 0 0 8px;
+    }
+
+    .mirror-nudge-btn {
+      min-width: 44px;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: rgba(15, 20, 25, 0.92);
+      color: var(--text-muted);
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .mirror-nudge-btn:active {
+      border-color: var(--accent);
+      color: var(--accent);
     }
 
     .mirror-param-dial .aim-dial-arrows .aim-snap-btn.active,
@@ -455,6 +509,11 @@
       color: var(--text);
     }
 
+    #simBuildHint {
+      color: #0891b2;
+      font-size: 11px;
+    }
+
     .zoom-controls {
       display: flex;
       align-items: center;
@@ -548,6 +607,25 @@
       <label>队伍数量 <span class="val" id="teamCountVal">2</span></label>
       <input type="range" id="teamCount" min="2" max="6" value="2">
     </div>
+    <div class="field">
+      <label>物理模式</label>
+      <select id="physicsMode">
+        <option value="classic">模拟版</option>
+        <option value="simulation">仿真光学版</option>
+      </select>
+    </div>
+    <div class="section-title" style="margin-top:12px">介质分布</div>
+    <div class="field">
+      <label>区域数量 <span class="val" id="mediumRegionCountVal">1</span></label>
+      <input type="range" id="mediumRegionCount" min="1" max="8" value="1">
+    </div>
+    <div id="mediumIndicesPanel" class="medium-indices-panel"></div>
+    <label class="field-check">
+      <input type="checkbox" id="mediumRectSelect">
+      <span>连选（矩形选区，等同按住 Ctrl）</span>
+    </label>
+    <p class="hint" id="mediumPaintHint">区域数≥2：先「选用」某介质，再选工具栏「介质涂格」点地图格子；Ctrl 或连选后拖拽为矩形</p>
+    <p class="hint" id="mediumPaintStatus">已涂 0 格</p>
     <div id="teamsEditor" class="teams-editor"></div>
     <div class="section-title" style="margin-top:12px">默认生命值</div>
     <div class="field">
@@ -610,6 +688,12 @@
             </div>
           </div>
         </div>
+        <div id="mirrorFineTune" class="mirror-fine-tune" aria-label="镜面方向微调">
+          <button type="button" id="btnMirrorNudgeM2" class="mirror-nudge-btn">-2°</button>
+          <button type="button" id="btnMirrorNudgeM1" class="mirror-nudge-btn">-1°</button>
+          <button type="button" id="btnMirrorNudgeP1" class="mirror-nudge-btn">+1°</button>
+          <button type="button" id="btnMirrorNudgeP2" class="mirror-nudge-btn">+2°</button>
+        </div>
         <div class="param-row">
           <label>镜面方向</label>
           <input type="range" id="mirrorAngle" min="0" max="360" value="45">
@@ -630,9 +714,9 @@
           <span class="param-val">J</span>
         </div>
         <div class="param-row">
-          <label>转化能量</label>
-          <input type="number" id="solarConversion" min="0" max="9999" value="30" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
-          <span class="param-val">J</span>
+          <label>转化倍率</label>
+          <input type="number" id="solarConversion" min="0" max="100" value="60" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
+          <span class="param-val">%</span>
         </div>
         <div class="param-row">
           <label>生命值</label>
@@ -685,6 +769,7 @@
 <main class="main">
   <div class="canvas-bar">
     <span>工具: <strong id="currentToolLabel">墙壁</strong></span>
+    <span class="coords" id="simBuildHint"></span>
     <span class="coords" id="beaconCount">信标: 0</span>
     <span class="coords" id="mouseCoords">—</span>
     <div class="zoom-controls">
@@ -708,6 +793,45 @@
   }
 
   const AIM_SNAP_DIRS = [0, 45, 90, 135, 180, 225, 270, 315];
+  const AIM_DIAL_INDICATOR_OFFSET = 90;
+  const AIM_SNAP_DEG_PER_SEC = 360;
+
+  function layoutSnapButtons(dialRoot, arrowsBox) {
+    if (!dialRoot || !arrowsBox) return;
+    const w = dialRoot.offsetWidth;
+    const h = dialRoot.offsetHeight;
+    if (w < 40 || h < 40) return;
+
+    const style = getComputedStyle(dialRoot);
+    const inset = parseFloat(style.getPropertyValue('--dial-inset')) || 22;
+    const btnSize = 22;
+    const half = btnSize / 2;
+    const radius = w / 2 - inset + 2;
+    const cx = w / 2;
+    const cy = h / 2;
+
+    arrowsBox.querySelectorAll('.aim-snap-btn').forEach((btn) => {
+      const gameDeg = Number(btn.dataset.deg);
+      if (!Number.isFinite(gameDeg)) return;
+      const rad = normalizeAngle(gameDeg) * (Math.PI / 180);
+      btn.style.left = `${cx + Math.cos(rad) * radius - half}px`;
+      btn.style.top = `${cy + Math.sin(rad) * radius - half}px`;
+      btn.style.margin = '0';
+      btn.style.transform = 'none';
+    });
+  }
+
+  function watchSnapButtonLayout(dialRoot, arrowsBox) {
+    if (!dialRoot || !arrowsBox || dialRoot.dataset.snapLayoutWatch === '1') return;
+    dialRoot.dataset.snapLayoutWatch = '1';
+    const relayout = () => layoutSnapButtons(dialRoot, arrowsBox);
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(relayout);
+      ro.observe(dialRoot);
+    }
+    window.addEventListener('resize', relayout);
+    requestAnimationFrame(relayout);
+  }
 
   function shortestAngleDiff(from, to) {
     let d = normalizeAngle(to) - normalizeAngle(from);
@@ -736,8 +860,16 @@
       this._pointerId = null;
       this._longPressTimer = null;
       this._lastUpload = 0;
-      if (this.root) this._buildArrows();
+      if (this.root) {
+        this._buildArrows();
+        watchSnapButtonLayout(this.root, this.arrowsBox);
+      }
       this._bind();
+    }
+
+    setSnapTarget(deg) {
+      this.snapTarget = deg;
+      this._updateSnapHighlight();
     }
 
     _buildArrows() {
@@ -748,19 +880,30 @@
         btn.type = 'button';
         btn.className = 'aim-snap-btn';
         btn.dataset.deg = String(deg);
-        btn.style.setProperty('--pos', `${deg + 90}deg`);
+        btn.style.setProperty('--game-deg', String(deg));
         btn.setAttribute('aria-label', `${deg}°`);
         btn.innerHTML = '<span>▲</span>';
-        btn.addEventListener('pointerdown', (e) => e.stopPropagation());
-        btn.addEventListener('click', (e) => {
+        btn.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        });
+        let lastSnapAt = 0;
+        const fire = (e) => {
           e.preventDefault();
           e.stopPropagation();
-          this.snapTarget = deg;
-          this.activeSnap = deg;
-          this._updateSnapHighlight();
+          const now = Date.now();
+          if (now - lastSnapAt < 120) return;
+          lastSnapAt = now;
+          this.setSnapTarget(deg);
+        };
+        btn.addEventListener('pointerup', fire);
+        btn.addEventListener('click', (e) => {
+          if (e.pointerType && e.pointerType !== 'mouse') return;
+          fire(e);
         });
         this.arrowsBox.appendChild(btn);
       });
+      layoutSnapButtons(this.root, this.arrowsBox);
     }
 
     _bind() {
@@ -781,6 +924,8 @@
       this._longPressTimer = setTimeout(() => {
         this._dragging = true;
         this.snapTarget = null;
+        this.activeSnap = null;
+        this._updateSnapHighlight();
         this.root?.classList.add('is-aiming');
         this._applyPointerAngle(e);
       }, 280);
@@ -823,18 +968,21 @@
 
     updateIndicator(angle) {
       if (!this.indicator) return;
-      this.indicator.style.transform = `rotate(${normalizeAngle(angle)}deg)`;
+      this.indicator.style.transform = `rotate(${normalizeAngle(angle + AIM_DIAL_INDICATOR_OFFSET)}deg)`;
     }
 
-    tickSnap() {
+    tickSnap(dtSec = 1 / 60) {
       if (this.snapTarget == null) return false;
       const cur = this.getAngle?.() ?? 0;
-      const next = lerpAngle(cur, this.snapTarget, 14);
+      const step = AIM_SNAP_DEG_PER_SEC * Math.max(0, dtSec);
+      const next = lerpAngle(cur, this.snapTarget, step);
       this._emitAngle(next, Math.abs(shortestAngleDiff(next, this.snapTarget)) < 1);
       this.updateIndicator(next);
       if (Math.abs(shortestAngleDiff(next, this.snapTarget)) < 0.6) {
         this._emitAngle(this.snapTarget, true);
         this.updateIndicator(this.snapTarget);
+        this.activeSnap = this.snapTarget;
+        this._updateSnapHighlight();
         this.snapTarget = null;
       }
       return true;
@@ -851,6 +999,10 @@
       this.activeSnap = null;
       this._updateSnapHighlight();
     }
+
+    relayoutSnaps() {
+      layoutSnapButtons(this.root, this.arrowsBox);
+    }
   }
 
   /** 与 public/js/mapFormat.js 逻辑一致 */
@@ -863,6 +1015,75 @@
       name: `队伍${i + 1}`,
       color: TEAM_PALETTE[i % TEAM_PALETTE.length],
     }));
+  }
+
+  function defaultMediumDistribution() {
+    return { regionCount: 1, refractiveIndices: [1], cellRegions: {} };
+  }
+
+  function regionFromLegacyBoundaries(x, y, boundaries, regionCount) {
+    let region = 0;
+    for (let i = 0; i < boundaries.length; i++) {
+      const b = boundaries[i];
+      const ax = b.x2 - b.x1;
+      const ay = b.y2 - b.y1;
+      const cross = ax * (y - b.y1) - ay * (x - b.x1);
+      if (cross >= -1e-9) region = i + 1;
+    }
+    return Math.min(region, regionCount - 1);
+  }
+
+  function migrateBoundariesToCells(boundaries, regionCount, gridSize) {
+    const cellRegions = {};
+    for (let gy = 0; gy < gridSize; gy++) {
+      for (let gx = 0; gx < gridSize; gx++) {
+        const region = regionFromLegacyBoundaries(gx + 0.5, gy + 0.5, boundaries, regionCount);
+        if (region > 0) cellRegions[`${gx},${gy}`] = region;
+      }
+    }
+    return cellRegions;
+  }
+
+  function normalizeMediumDistribution(raw, gridSize) {
+    const base = defaultMediumDistribution();
+    if (!raw || typeof raw !== 'object') return base;
+    const regionCount = Math.max(1, Math.min(8, Number(raw.regionCount ?? 1)));
+    const indices = Array.isArray(raw.refractiveIndices) ? raw.refractiveIndices : [];
+    const refractiveIndices = [];
+    for (let i = 0; i < regionCount; i++) {
+      const n = Number(indices[i] ?? 1);
+      refractiveIndices.push(Number.isFinite(n) && n > 0 ? n : 1);
+    }
+    let cellRegions = {};
+    if (raw.cellRegions && typeof raw.cellRegions === 'object') {
+      Object.entries(raw.cellRegions).forEach(([key, val]) => {
+        const r = Number(val);
+        if (!Number.isFinite(r) || r < 0 || r >= regionCount) return;
+        const [x, y] = key.split(',').map(Number);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        if (x < 0 || y < 0 || x >= gridSize || y >= gridSize) return;
+        if (r === 0) return;
+        cellRegions[key] = r;
+      });
+    } else if (Array.isArray(raw.boundaries) && raw.boundaries.length > 0 && regionCount > 1) {
+      cellRegions = migrateBoundariesToCells(raw.boundaries, regionCount, gridSize);
+    }
+    const painted = Object.keys(cellRegions).length > 0;
+    if (regionCount > 1 && painted
+        && refractiveIndices.every((n, i) => i === 0 || Math.abs(n - refractiveIndices[0]) < 1e-6)) {
+      for (let i = 0; i < regionCount; i++) {
+        refractiveIndices[i] = i <= 0 ? 1 : 1 + i * 0.33;
+      }
+    }
+    return { regionCount, refractiveIndices, cellRegions };
+  }
+
+  function getMediumRegionIndexAt(gx, gy, md) {
+    if (!md || md.regionCount <= 1) return 0;
+    const key = `${gx},${gy}`;
+    const r = md.cellRegions?.[key];
+    if (r != null && r >= 0 && r < md.regionCount) return r;
+    return 0;
   }
 
   function normalizeMapData(raw) {
@@ -892,6 +1113,28 @@
       captureAllBeacons: wc.captureAllBeacons !== false,
       destroyEnemyMainTower: wc.destroyEnemyMainTower !== false,
     };
+    const physicsMode = settings.physicsMode === 'simulation' ? 'simulation' : 'classic';
+    const simRaw = settings.simulationSettings || data.simulationSettings || {};
+    const simulationSettings = {
+      beamSpreadDeg: Math.max(5, Math.min(30, Number(simRaw.beamSpreadDeg ?? 15))),
+      showNormals: !!simRaw.showNormals,
+      showFoci: simRaw.showFoci !== false,
+      rayCount: Math.max(5, Math.min(31, Number(simRaw.rayCount ?? 17))),
+    };
+    const SIM_TYPES = new Set(['sim_mirror', 'sim_lens_convex', 'sim_lens_concave']);
+    const simOptics = [];
+    const pushSimOptic = (el) => {
+      if (!el?.type || !SIM_TYPES.has(el.type)) return;
+      const x1 = Number(el.x1), y1 = Number(el.y1), x2 = Number(el.x2), y2 = Number(el.y2);
+      if (![x1, y1, x2, y2].every(Number.isFinite)) return;
+      if (x1 === x2 && y1 === y2) return;
+      simOptics.push({ id: el.id || `sim_${simOptics.length + 1}`, type: el.type, x1, y1, x2, y2, focal: el.focal != null ? Number(el.focal) : undefined });
+    };
+    (data.simOptics || []).forEach(pushSimOptic);
+    const mediumDistribution = normalizeMediumDistribution(
+      data.mediumDistribution || settings.mediumDistribution,
+      gridSize,
+    );
     const elements = [];
     const seen = new Set();
     const pushElement = (el) => {
@@ -904,14 +1147,21 @@
       if (seen.has(key)) return;
       seen.add(key);
       const copy = { ...el, type: el.type, x, y };
-      if (copy.type === 'mirror') copy.angle = Number(copy.angle ?? 45);
+      if (copy.type === 'mirror') {
+        copy.angle = Number(copy.angle ?? 0);
+        const ver = parseFloat(String(data.version || '1.3'));
+        if (ver < 1.4) copy.angle = migrateMirrorTangentToFace(copy.angle);
+      }
       if (copy.type === 'lens') copy.focal = Number(copy.focal ?? 5);
       if (copy.type === 'beacon' && copy.activationThreshold == null) {
         copy.activationThreshold = defaultBeaconActivation;
       }
       elements.push(copy);
     };
-    (data.elements || []).forEach(pushElement);
+    (data.elements || []).forEach((el) => {
+      if (SIM_TYPES.has(el.type)) pushSimOptic(el);
+      else pushElement(el);
+    });
     (data.beacons || []).forEach((b) => {
       pushElement({
         type: 'beacon',
@@ -964,7 +1214,13 @@
         defaultHp,
         defaultBeaconActivation,
         winConditions,
+        physicsMode,
+        simulationSettings,
       },
+      physicsMode,
+      simulationSettings,
+      simOptics,
+      mediumDistribution,
       winConditions,
       elements,
       players: normalizedPlayers,
@@ -977,21 +1233,40 @@
     '#a855f7', '#ec4899', '#06b6d4', '#f97316'
   ];
 
+  const SIM_TOOLS = [
+    { id: 'sim_mirror', icon: '╱', label: '平面镜', desc: '两次点击确定镜面' },
+    { id: 'sim_lens_convex', icon: '⤴', label: '凸透镜', desc: '三次点击：两端+焦距' },
+    { id: 'sim_lens_concave', icon: '⤵', label: '凹透镜', desc: '三次点击：两端+焦距' },
+  ];
+  const SIM_TOOL_IDS = new Set(SIM_TOOLS.map((t) => t.id));
+
   const TOOLS = [
-    { id: 'wall',         icon: '■', label: '墙壁',     desc: '吸收所有光(除γ射线)' },
+    { id: 'wall',         icon: '■', label: '墙壁',     desc: '单击放置 · 按住拖动建直线一排' },
     { id: 'mirror',       icon: '◇', label: '平面镜',   desc: '可调角度，不反射γ射线' },
     { id: 'lens',         icon: '○', label: '透镜',     desc: '可调焦距，不影响γ射线' },
-    { id: 'solar',        icon: '☀️', label: '太阳能板', desc: '能量转化' },
-    { id: 'lead',         icon: '▣', label: '铅板',     desc: '阻挡所有光' },
+    { id: 'solar',        icon: '☀️', label: '太阳能板', desc: '能量转化 · 按住拖动批量放置' },
+    { id: 'lead',         icon: '▣', label: '铅板',     desc: '阻挡所有光 · 按住拖动批量放置' },
     { id: 'attack_tower', icon: '⚔️', label: '进攻塔',   desc: '可占领切换视角' },
     { id: 'beacon',       icon: '📡', label: '信标',     desc: '可见光激活，高能量夺取，占满获胜' },
-    { id: 'eraser',       icon: '🧼', label: '橡皮擦',   desc: '清除格子' },
+    { id: 'medium_paint', icon: '▦', label: '介质涂格', desc: '选用介质后点击/拖拽涂格；Ctrl 或连选=矩形' },
+    { id: 'eraser',       icon: '🧼', label: '橡皮擦',   desc: '清除格子 · 按住拖动批量擦除 · 右键亦可擦除' },
+  ];
+  const STAMP_DRAG_TOOLS = new Set(['mirror', 'lens', 'solar', 'lead', 'attack_tower', 'beacon', 'eraser']);
+  const MEDIUM_TOOL_IDS = new Set(['medium_paint']);
+  const MEDIUM_REGION_COLORS = [
+    'rgba(59,130,246,0.14)', 'rgba(34,197,94,0.14)', 'rgba(234,179,8,0.14)',
+    'rgba(168,85,247,0.14)', 'rgba(236,72,153,0.14)', 'rgba(20,184,166,0.14)',
+    'rgba(249,115,22,0.14)', 'rgba(100,116,139,0.14)',
+  ];
+  const MEDIUM_REGION_STROKES = [
+    '#3b82f6', '#22c55e', '#eab308', '#a855f7',
+    '#ec4899', '#14b8a6', '#f97316', '#64748b',
   ];
 
   const DEFAULT_PARAMS = {
     mirror:       { angle: 45 },
     lens:         { focal: 5 },
-    solar:        { energyPer10s: 10, conversionEnergy: 30 },
+    solar:        { energyPer10s: 10, conversionRate: 0.6 },
     attack_tower: { angle: 0 },
     wall:         {},
     beacon:       { activationThreshold: 10 },
@@ -1024,6 +1299,15 @@
       captureAllBeacons: true,
       destroyEnemyMainTower: true,
     },
+    physicsMode: 'classic',
+    simulationSettings: { beamSpreadDeg: 15, showNormals: false, showFoci: true, rayCount: 17 },
+    simOptics: [],
+    simBuildStart: null,
+    simBuildPhase: null,
+    mediumDistribution: { regionCount: 1, refractiveIndices: [1], cellRegions: {} },
+    activeMediumRegion: 0,
+    mediumDragStart: null,
+    mediumDragEnd: null,
   };
 
   // ── DOM refs ──
@@ -1047,10 +1331,36 @@
     const rounded = Math.round(normalizeAngle(v));
     syncMirrorAngleUI(rounded);
     if (state.selectedCell) {
-      applyParamChange('mirror', 'angle', rounded);
+      const el = state.cells[cellKey(state.selectedCell.x, state.selectedCell.y)];
+      if (el?.type === 'mirror') applyParamChange('mirror', 'angle', rounded);
+      else DEFAULT_PARAMS.mirror.angle = rounded;
     } else {
       DEFAULT_PARAMS.mirror.angle = rounded;
     }
+    render();
+  }
+
+  function refreshMirrorDialLayout() {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => mirrorAngleDial?.relayoutSnaps());
+    });
+  }
+
+  function showMirrorParamPanel(infoText, angle) {
+    const panel = document.getElementById('paramsPanel');
+    const info = document.getElementById('selectedInfo');
+    panel.classList.add('visible');
+    info.style.display = 'block';
+    info.textContent = infoText;
+    document.getElementById('paramMirror').style.display = 'block';
+    syncMirrorAngleUI(angle);
+    mirrorAngleDial?.reset();
+    refreshMirrorDialLayout();
+  }
+
+  function nudgeMirrorAngle(delta) {
+    mirrorAngleDial?.reset();
+    applyMirrorAngle(mirrorDialAngle + delta);
   }
 
   // ── Player default positions (relative to grid) ──
@@ -1160,21 +1470,27 @@
 
   function cellKey(x, y) { return `${x},${y}`; }
 
-  /** 与游戏 mirrorUtils.getMirrorSegment 一致：angle = 镜面线段方向（度） */
+  /** 与游戏 mirrorUtils.getMirrorSegment 一致：angle = 镜面朝向（法线方向，度） */
   const MIRROR_HALF = 0.42;
   function getMirrorSegmentPx(el, cs) {
     const cx = (el.x + 0.5) * cs;
     const cy = (el.y + 0.5) * cs;
-    const rad = ((el.angle ?? 45) * Math.PI) / 180;
-    const ux = Math.cos(rad);
-    const uy = Math.sin(rad);
+    const rad = ((el.angle ?? 0) * Math.PI) / 180;
+    const nx = Math.cos(rad);
+    const ny = Math.sin(rad);
+    const tx = -ny;
+    const ty = nx;
     const half = MIRROR_HALF * cs;
     return {
-      x1: cx - ux * half,
-      y1: cy - uy * half,
-      x2: cx + ux * half,
-      y2: cy + uy * half,
+      x1: cx - tx * half,
+      y1: cy - ty * half,
+      x2: cx + tx * half,
+      y2: cy + ty * half,
     };
+  }
+
+  function migrateMirrorTangentToFace(angle) {
+    return normalizeAngle(Number(angle ?? 45) + 90);
   }
 
   function isPlayerTowerCell(x, y) {
@@ -1185,8 +1501,11 @@
   function buildToolbar() {
     const toolbar = document.getElementById('toolbar');
     toolbar.innerHTML = '';
+    const list = state.physicsMode === 'simulation'
+      ? [...SIM_TOOLS, ...TOOLS.filter((t) => t.id !== 'mirror' && t.id !== 'lens')]
+      : TOOLS;
 
-    TOOLS.forEach(tool => {
+    list.forEach(tool => {
       const btn = document.createElement('button');
       btn.className = 'tool-btn' + (state.currentTool === tool.id ? ' active' : '');
       btn.dataset.tool = tool.id;
@@ -1220,11 +1539,13 @@
     state.currentTool = toolId;
     state.selectedCell = null;
     state.selectedPlayerId = null;
+    cancelSimBuild();
+    cancelMediumPaint();
     updateParamsPanel();
     document.querySelectorAll('.tool-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tool === toolId);
     });
-    const label = [...TOOLS, ...state.players.map(p => ({ id: `player_${p.id}`, label: `P${p.id} 光塔` }))]
+    const label = [...TOOLS, ...SIM_TOOLS, ...state.players.map(p => ({ id: `player_${p.id}`, label: `P${p.id} 光塔` }))]
       .find(t => t.id === toolId);
     document.getElementById('currentToolLabel').textContent = label ? label.label : toolId;
     render();
@@ -1284,6 +1605,19 @@
       return;
     }
 
+    if (state.currentTool === 'mirror') {
+      const angle = state.selectedCell
+        ? (state.cells[cellKey(state.selectedCell.x, state.selectedCell.y)]?.angle ?? DEFAULT_PARAMS.mirror.angle)
+        : DEFAULT_PARAMS.mirror.angle;
+      showMirrorParamPanel(
+        state.selectedCell
+          ? `平面镜 @ (${state.selectedCell.x}, ${state.selectedCell.y}) · 可调整方向`
+          : '放置平面镜 · 调整镜面方向后点击地图',
+        angle,
+      );
+      return;
+    }
+
     const sel = state.selectedCell;
     if (!sel) {
       panel.classList.remove('visible');
@@ -1311,9 +1645,10 @@
       document.getElementById('paramWall').style.display = 'block';
       document.getElementById('wallHp').value = el.hp;
     } else if (el.type === 'mirror') {
-      document.getElementById('paramMirror').style.display = 'block';
-      syncMirrorAngleUI(el.angle);
-      mirrorAngleDial?.reset();
+      showMirrorParamPanel(
+        `已选中: 平面镜 @ (${sel.x}, ${sel.y})`,
+        el.angle ?? DEFAULT_PARAMS.mirror.angle,
+      );
     } else if (el.type === 'lens') {
       document.getElementById('paramLens').style.display = 'block';
       document.getElementById('lensFocal').value = el.focal;
@@ -1321,7 +1656,7 @@
     } else if (el.type === 'solar') {
       document.getElementById('paramSolar').style.display = 'block';
       document.getElementById('solarEnergyPer10s').value = el.energyPer10s;
-      document.getElementById('solarConversion').value = el.conversionEnergy;
+      document.getElementById('solarConversion').value = Math.round((el.conversionRate ?? 0.6) * 100);
       document.getElementById('solarHp').value = el.hp;
     } else if (el.type === 'attack_tower') {
       document.getElementById('paramAttack').style.display = 'block';
@@ -1392,7 +1727,7 @@
 
     const el = { type: tool, x, y };
 
-    if (tool === 'mirror') Object.assign(el, { ...DEFAULT_PARAMS.mirror });
+    if (tool === 'mirror') Object.assign(el, { ...DEFAULT_PARAMS.mirror, angle: mirrorDialAngle });
     if (tool === 'lens') Object.assign(el, { ...DEFAULT_PARAMS.lens });
     if (tool === 'solar') {
       Object.assign(el, { ...DEFAULT_PARAMS.solar });
@@ -1404,6 +1739,10 @@
     }
     if (tool === 'wall') {
       el.hp = state.defaultHp.wall;
+    }
+    if (tool === 'lead') {
+      el.hp = 9999;
+      el.maxHp = 9999;
     }
     if (tool === 'beacon') {
       Object.assign(el, { ...DEFAULT_PARAMS.beacon });
@@ -1443,9 +1782,13 @@
 
     ctx.clearRect(0, 0, W, W);
 
+    const sim = state.physicsMode === 'simulation';
+
     // Background
-    ctx.fillStyle = '#000000';
+    ctx.fillStyle = sim ? '#ffffff' : '#000000';
     ctx.fillRect(0, 0, W, W);
+
+    drawMediumRegionsEditor();
 
     // Visibility circles (behind grid)
     state.players.forEach(p => {
@@ -1462,8 +1805,8 @@
     });
 
     // Grid lines
-    ctx.strokeStyle = '#2a2a2a';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = sim ? '#222222' : '#2a2a2a';
+    ctx.lineWidth = sim ? 1.2 : 1;
     for (let i = 0; i <= gs; i++) {
       ctx.beginPath();
       ctx.moveTo(i * cs, 0);
@@ -1479,6 +1822,19 @@
     for (const key of Object.keys(state.cells)) {
       const el = state.cells[key];
       drawElement(el);
+    }
+
+    if (sim) {
+      (state.simOptics || []).forEach((el) => drawSimOptic(el));
+      if (state.simBuildStart) drawSimOpticPreview(state.simBuildStart);
+    }
+
+    if (state.mediumDragStart && state.mediumDragEnd && state.currentTool === 'medium_paint'
+        && mediumRectMode) {
+      drawMediumRectPreview(
+        state.mediumDragStart.x, state.mediumDragStart.y,
+        state.mediumDragEnd.x, state.mediumDragEnd.y,
+      );
     }
 
     // Lens focus circle when selected
@@ -1519,6 +1875,10 @@
       }
     }
 
+    if (state.currentTool === 'wall' && wallLineEnd && dragStart && state.isDrawing) {
+      drawWallLinePreview(dragStart.x, dragStart.y, wallLineEnd.x, wallLineEnd.y, cs);
+    }
+
     updateBeaconCount();
   }
 
@@ -1527,6 +1887,269 @@
     const g = parseInt(hex.slice(3, 5), 16);
     const b = parseInt(hex.slice(5, 7), 16);
     return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  function drawLensEndArrow(px, py, dx, dy, size, fillStyle) {
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    const wing = 0.42;
+    ctx.fillStyle = fillStyle;
+    ctx.beginPath();
+    ctx.moveTo(px + dx * size, py + dy * size);
+    ctx.lineTo(px - dx * size * 0.15 + (-dy) * size * wing, py - dy * size * 0.15 + dx * size * wing);
+    ctx.lineTo(px - dx * size * 0.15 + dy * size * wing, py - dy * size * 0.15 + (-dx) * size * wing);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function simOpticStrokeColor(type) {
+    if (type === 'sim_mirror') return '#1e293b';
+    return '#0369a1';
+  }
+
+  function drawSimOptic(el) {
+    const cs = state.cellSize;
+    const x1 = el.x1 * cs, y1 = el.y1 * cs, x2 = el.x2 * cs, y2 = el.y2 * cs;
+    const isMirror = el.type === 'sim_mirror';
+    const color = simOpticStrokeColor(el.type);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    if (!isMirror) {
+      const ax = x2 - x1, ay = y2 - y1;
+      const al = Math.hypot(ax, ay) || 1;
+      const tx = ax / al, ty = ay / al;
+      const outward = el.type === 'sim_lens_convex';
+      const arrowLen = Math.min(cs * 0.28, al * 0.22);
+      drawLensEndArrow(x1, y1, outward ? -tx : tx, outward ? -ty : ty, arrowLen, color);
+      drawLensEndArrow(x2, y2, outward ? tx : -tx, outward ? ty : -ty, arrowLen, color);
+    }
+  }
+
+  function drawSimOpticPreview(prev) {
+    if (!prev || prev.x1 == null) return;
+    const cs = state.cellSize;
+    const x1 = prev.x1 * cs;
+    const y1 = prev.y1 * cs;
+    const x2 = (prev.x2 ?? prev.x1) * cs;
+    const y2 = (prev.y2 ?? prev.y1) * cs;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(59,130,246,0.85)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (prev.focalPt && prev.x2 != null) {
+      const fx = prev.focalPt.x * cs;
+      const fy = prev.focalPt.y * cs;
+      const mx = (prev.x1 + prev.x2) / 2 * cs;
+      const my = (prev.y1 + prev.y2) / 2 * cs;
+      const focal = computeEditorFocal(prev.x1, prev.y1, prev.x2, prev.y2, prev.focalPt.x, prev.focalPt.y);
+      ctx.strokeStyle = 'rgba(8,145,178,0.7)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(mx, my);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#0891b2';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`f=${focal}`, fx + 6, fy - 4);
+    }
+    ctx.restore();
+  }
+
+  function setSimBuildHint(text) {
+    const el = document.getElementById('simBuildHint');
+    if (el) el.textContent = text || '';
+  }
+
+  function cancelSimBuild() {
+    state.simBuildStart = null;
+    state.simBuildPhase = null;
+    setSimBuildHint('');
+  }
+
+  function renderMediumIndicesPanel() {
+    const panel = document.getElementById('mediumIndicesPanel');
+    const md = state.mediumDistribution;
+    if (!panel || !md) return;
+    panel.innerHTML = '';
+    for (let i = 0; i < md.regionCount; i++) {
+      const row = document.createElement('div');
+      row.className = 'param-row medium-region-row';
+      const active = state.activeMediumRegion === i;
+      const stroke = MEDIUM_REGION_STROKES[i % MEDIUM_REGION_STROKES.length];
+      const tint = MEDIUM_REGION_COLORS[i % MEDIUM_REGION_COLORS.length];
+      const btnStyle = active
+        ? `background:${stroke};border-color:${stroke};color:#fff;`
+        : `background:${tint};border-color:${stroke};color:var(--text);`;
+      row.innerHTML = `
+        <button type="button" class="medium-pick-btn${active ? ' active' : ''}" data-medium-pick="${i}"
+          style="${btnStyle}"
+          title="选用此介质并在地图涂格">区域 ${i + 1}</button>
+        <label style="flex:0 0 auto">n=</label>
+        <input type="number" min="0.1" max="10" step="0.01" value="${md.refractiveIndices[i] ?? 1}" data-medium-idx="${i}"
+          style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">`;
+      panel.appendChild(row);
+      row.querySelector('input')?.addEventListener('change', (ev) => {
+        const idx = Number(ev.target.dataset.mediumIdx);
+        md.refractiveIndices[idx] = Math.max(0.1, Number(ev.target.value) || 1);
+        render();
+      });
+      row.querySelector('.medium-pick-btn')?.addEventListener('click', () => {
+        state.activeMediumRegion = i;
+        if (md.regionCount >= 2) selectTool('medium_paint');
+        renderMediumIndicesPanel();
+        render();
+      });
+    }
+    updateMediumPaintStatus();
+  }
+
+  function updateMediumPaintStatus() {
+    const md = state.mediumDistribution;
+    if (!md) return;
+    const painted = Object.keys(md.cellRegions || {}).length;
+    const el = document.getElementById('mediumPaintStatus');
+    if (el) {
+      if (md.regionCount <= 1) {
+        el.textContent = `全图统一折射率 n = ${md.refractiveIndices[0] ?? 1}`;
+      } else {
+        const active = state.activeMediumRegion;
+        el.textContent = `已涂 ${painted} 格 · 当前介质：区域 ${active + 1} (n=${md.refractiveIndices[active] ?? 1})`;
+      }
+    }
+    const hint = document.getElementById('mediumPaintHint');
+    if (hint) hint.style.display = md.regionCount <= 1 ? 'none' : '';
+  }
+
+  function setMediumRegionCount(n) {
+    const md = state.mediumDistribution;
+    md.regionCount = n;
+    while (md.refractiveIndices.length < n) {
+      const i = md.refractiveIndices.length;
+      md.refractiveIndices.push(i <= 0 ? 1 : 1 + i * 0.33);
+    }
+    md.refractiveIndices.length = n;
+    Object.keys(md.cellRegions || {}).forEach((key) => {
+      if (md.cellRegions[key] >= n) delete md.cellRegions[key];
+    });
+    if (state.activeMediumRegion >= n) state.activeMediumRegion = Math.max(0, n - 1);
+    const valEl = document.getElementById('mediumRegionCountVal');
+    if (valEl) valEl.textContent = String(n);
+    renderMediumIndicesPanel();
+    render();
+  }
+
+  function isMediumRectMode(e) {
+    return !!(e?.ctrlKey || e?.metaKey || document.getElementById('mediumRectSelect')?.checked);
+  }
+
+  function paintMediumCell(x, y, region) {
+    const md = state.mediumDistribution;
+    if (!md || x < 0 || y < 0 || x >= state.gridSize || y >= state.gridSize) return;
+    const key = cellKey(x, y);
+    if (!md.cellRegions) md.cellRegions = {};
+    if (region <= 0) delete md.cellRegions[key];
+    else md.cellRegions[key] = region;
+  }
+
+  function paintMediumRect(x0, y0, x1, y1, region) {
+    const minX = Math.max(0, Math.min(x0, x1));
+    const maxX = Math.min(state.gridSize - 1, Math.max(x0, x1));
+    const minY = Math.max(0, Math.min(y0, y1));
+    const maxY = Math.min(state.gridSize - 1, Math.max(y0, y1));
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) paintMediumCell(x, y, region);
+    }
+  }
+
+  function cancelMediumPaint() {
+    state.mediumDragStart = null;
+    state.mediumDragEnd = null;
+  }
+
+  function drawMediumRegionsEditor() {
+    const md = state.mediumDistribution;
+    if (!md || md.regionCount <= 1) return;
+    const cs = state.cellSize;
+    const gs = state.gridSize;
+    for (let gy = 0; gy < gs; gy++) {
+      for (let gx = 0; gx < gs; gx++) {
+        const ri = getMediumRegionIndexAt(gx, gy, md);
+        ctx.fillStyle = MEDIUM_REGION_COLORS[ri % MEDIUM_REGION_COLORS.length];
+        ctx.fillRect(gx * cs, gy * cs, cs, cs);
+      }
+    }
+  }
+
+  function drawMediumRectPreview(x0, y0, x1, y1) {
+    const cs = state.cellSize;
+    const minX = Math.max(0, Math.min(x0, x1));
+    const maxX = Math.min(state.gridSize - 1, Math.max(x0, x1));
+    const minY = Math.max(0, Math.min(y0, y1));
+    const maxY = Math.min(state.gridSize - 1, Math.max(y0, y1));
+    const ri = state.activeMediumRegion;
+    ctx.save();
+    ctx.fillStyle = MEDIUM_REGION_COLORS[ri % MEDIUM_REGION_COLORS.length].replace('0.14', '0.35');
+    ctx.strokeStyle = MEDIUM_REGION_STROKES[ri % MEDIUM_REGION_STROKES.length];
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        ctx.fillRect(x * cs + 1, y * cs + 1, cs - 2, cs - 2);
+        ctx.strokeRect(x * cs + 1, y * cs + 1, cs - 2, cs - 2);
+      }
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function getIntersectionPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const px = (e.clientX - rect.left) * scaleX;
+    const py = (e.clientY - rect.top) * scaleY;
+    const x = Math.round(px / state.cellSize);
+    const y = Math.round(py / state.cellSize);
+    return {
+      x: Math.max(0, Math.min(state.gridSize, x)),
+      y: Math.max(0, Math.min(state.gridSize, y)),
+    };
+  }
+
+  function computeEditorFocal(x1, y1, x2, y2, fx, fy) {
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    const ax = x2 - x1, ay = y2 - y1;
+    const al = Math.hypot(ax, ay) || 1;
+    const nx = -ay / al, ny = ax / al;
+    return Math.max(1, Math.min(20, Math.round(Math.abs((fx - mx) * nx + (fy - my) * ny))));
+  }
+
+  function finishSimOpticPlacement(x1, y1, x2, y2, focal) {
+    state.simOptics.push({
+      id: `sim_${Date.now()}`,
+      type: state.currentTool,
+      x1, y1, x2, y2,
+      focal: state.currentTool === 'sim_mirror' ? undefined : focal,
+    });
+    cancelSimBuild();
+    render();
   }
 
   function drawElement(el) {
@@ -1595,7 +2218,7 @@
         ctx.fillStyle = '#aaa';
         ctx.font = `${cs * 0.15}px sans-serif`;
         ctx.fillText(el.energyPer10s + 'J/10s', cx, cy + cs * 0.1);
-        ctx.fillText('→' + el.conversionEnergy + 'J', cx, cy + cs * 0.28);
+        ctx.fillText(Math.round((el.conversionRate ?? 0.6) * 100) + '%', cx, cy + cs * 0.28);
         break;
 
       case 'lead':
@@ -1706,6 +2329,118 @@
   const SELECTABLE_TYPES = ['wall', 'mirror', 'lens', 'solar', 'attack_tower', 'beacon'];
   let dragStart = null;
   let didDrag = false;
+  let mediumRectMode = false;
+  let eraseDrag = false;
+  let simClickStart = null;
+  let wallLineEnd = null;
+
+  function eraseAt(x, y) {
+    if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+    const key = cellKey(x, y);
+    if (!state.cells[key]) return;
+    delete state.cells[key];
+    if (state.selectedCell && state.selectedCell.x === x && state.selectedCell.y === y) {
+      clearSelection();
+    }
+    render();
+  }
+
+  function stampDragActive() {
+    return STAMP_DRAG_TOOLS.has(state.currentTool);
+  }
+
+  /** Bresenham 直线格子列表（含两端） */
+  function lineCells(x0, y0, x1, y1) {
+    const cells = [];
+    let x = x0;
+    let y = y0;
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sy = y0 < y1 ? 1 : -1;
+    let err = dx - dy;
+    for (;;) {
+      cells.push({ x, y });
+      if (x === x1 && y === y1) break;
+      const e2 = err * 2;
+      if (e2 > -dy) { err -= dy; x += sx; }
+      if (e2 < dx) { err += dx; y += sy; }
+    }
+    return cells;
+  }
+
+  function placeWallLine(x0, y0, x1, y1) {
+    const cells = lineCells(x0, y0, x1, y1);
+    let lastPlaced = null;
+    cells.forEach(({ x, y }) => {
+      if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+      if (isPlayerTowerCell(x, y)) return;
+      state.cells[cellKey(x, y)] = {
+        type: 'wall',
+        x,
+        y,
+        hp: state.defaultHp.wall,
+      };
+      lastPlaced = { x, y };
+    });
+    if (lastPlaced) {
+      state.selectedPlayerId = null;
+      state.selectedCell = lastPlaced;
+      updateParamsPanel();
+    }
+    render();
+  }
+
+  function drawWallLinePreview(x0, y0, x1, y1, cs) {
+    const cells = lineCells(x0, y0, x1, y1);
+    ctx.save();
+    ctx.fillStyle = 'rgba(96, 165, 250, 0.38)';
+    ctx.strokeStyle = 'rgba(59, 130, 246, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    cells.forEach(({ x, y }) => {
+      if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+      ctx.fillRect(x * cs + 2, y * cs + 2, cs - 4, cs - 4);
+      ctx.strokeRect(x * cs + 2, y * cs + 2, cs - 4, cs - 4);
+    });
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function handleSimOpticClick(e) {
+    const pt = getIntersectionPos(e);
+    if (!state.simBuildPhase) {
+      state.simBuildStart = { x1: pt.x, y1: pt.y };
+      state.simBuildPhase = 'line_end';
+      setSimBuildHint(state.currentTool === 'sim_mirror'
+        ? '点击第二个交点确定镜面'
+        : '点击第二个交点确定透镜方向');
+      render();
+      return;
+    }
+    if (state.simBuildPhase === 'line_end') {
+      if (pt.x === state.simBuildStart.x1 && pt.y === state.simBuildStart.y1) return;
+      if (state.currentTool === 'sim_mirror') {
+        finishSimOpticPlacement(state.simBuildStart.x1, state.simBuildStart.y1, pt.x, pt.y);
+        return;
+      }
+      state.simBuildStart = {
+        x1: state.simBuildStart.x1,
+        y1: state.simBuildStart.y1,
+        x2: pt.x,
+        y2: pt.y,
+      };
+      state.simBuildPhase = 'focal';
+      setSimBuildHint('点击第三个交点确定一倍焦距');
+      render();
+      return;
+    }
+    if (state.simBuildPhase === 'focal' && state.simBuildStart.x2 != null) {
+      const s = state.simBuildStart;
+      const focal = computeEditorFocal(s.x1, s.y1, s.x2, s.y2, pt.x, pt.y);
+      finishSimOpticPlacement(s.x1, s.y1, s.x2, s.y2, focal);
+    }
+  }
 
   function getGridPos(e) {
     const rect = canvas.getBoundingClientRect();
@@ -1743,21 +2478,89 @@
   }
 
   canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 2) {
+      e.preventDefault();
+      const { x, y } = getGridPos(e);
+      if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+      eraseDrag = true;
+      dragStart = { x, y };
+      didDrag = false;
+      state.isDrawing = true;
+      eraseAt(x, y);
+      return;
+    }
     if (e.button !== 0) return;
+    if (state.currentTool === 'medium_paint') {
+      const { x, y } = getGridPos(e);
+      if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+      if (state.mediumDistribution.regionCount < 2) {
+        alert('请先将区域数量设为 2 或以上');
+        return;
+      }
+      state.mediumDragStart = { x, y };
+      state.mediumDragEnd = { x, y };
+      state.isDrawing = true;
+      mediumRectMode = isMediumRectMode(e);
+      if (!mediumRectMode) paintMediumCell(x, y, state.activeMediumRegion);
+      updateMediumPaintStatus();
+      render();
+      return;
+    }
+    if (state.physicsMode === 'simulation' && SIM_TOOL_IDS.has(state.currentTool)) {
+      simClickStart = { x: e.clientX, y: e.clientY };
+      return;
+    }
     const { x, y } = getGridPos(e);
     dragStart = { x, y };
     didDrag = false;
+    wallLineEnd = null;
     state.isDrawing = true;
   });
 
   canvas.addEventListener('mousemove', (e) => {
+    if (eraseDrag && state.isDrawing && dragStart) {
+      const { x, y } = getGridPos(e);
+      if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+      if (x !== dragStart.x || y !== dragStart.y) didDrag = true;
+      eraseAt(x, y);
+      return;
+    }
+    if (state.isDrawing && state.currentTool === 'medium_paint' && state.mediumDragStart) {
+      const { x, y } = getGridPos(e);
+      if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+      state.mediumDragEnd = { x, y };
+      mediumRectMode = isMediumRectMode(e);
+      if (!mediumRectMode && (x !== state.mediumDragStart.x || y !== state.mediumDragStart.y)) {
+        paintMediumCell(x, y, state.activeMediumRegion);
+        updateMediumPaintStatus();
+      }
+      render();
+      return;
+    }
+    if (state.simBuildPhase && state.simBuildStart && SIM_TOOL_IDS.has(state.currentTool)) {
+      const pt = getIntersectionPos(e);
+      if (state.simBuildPhase === 'line_end') {
+        state.simBuildStart.x2 = pt.x;
+        state.simBuildStart.y2 = pt.y;
+      } else if (state.simBuildPhase === 'focal' && state.simBuildStart.x2 != null) {
+        state.simBuildStart.focalPt = { x: pt.x, y: pt.y };
+      }
+      render();
+      return;
+    }
     const { x, y } = getGridPos(e);
     document.getElementById('mouseCoords').textContent =
       x >= 0 && x < state.gridSize && y >= 0 && y < state.gridSize
         ? `(${x}, ${y})` : '—';
 
     if (state.isDrawing && dragStart) {
-      if (x !== dragStart.x || y !== dragStart.y) {
+      if (state.currentTool === 'wall') {
+        if (x !== dragStart.x || y !== dragStart.y) {
+          didDrag = true;
+          wallLineEnd = { x, y };
+          render();
+        }
+      } else if (stampDragActive() && (x !== dragStart.x || y !== dragStart.y)) {
         if (!didDrag) {
           didDrag = true;
           if (!state.currentTool.startsWith('player_')) {
@@ -1771,10 +2574,40 @@
     }
   });
 
-  window.addEventListener('mouseup', () => {
+  window.addEventListener('mouseup', (e) => {
+    if (eraseDrag && e.button === 2) {
+      eraseDrag = false;
+      state.isDrawing = false;
+      dragStart = null;
+      didDrag = false;
+      return;
+    }
+    if (state.isDrawing && state.currentTool === 'medium_paint' && state.mediumDragStart) {
+      const end = state.mediumDragEnd || state.mediumDragStart;
+      if (mediumRectMode || isMediumRectMode(e)) {
+        paintMediumRect(
+          state.mediumDragStart.x, state.mediumDragStart.y,
+          end.x, end.y,
+          state.activeMediumRegion,
+        );
+      }
+      cancelMediumPaint();
+      state.isDrawing = false;
+      updateMediumPaintStatus();
+      render();
+      return;
+    }
+    if (simClickStart && state.physicsMode === 'simulation' && SIM_TOOL_IDS.has(state.currentTool)) {
+      const moved = Math.hypot(e.clientX - simClickStart.x, e.clientY - simClickStart.y);
+      simClickStart = null;
+      if (moved <= 14) handleSimOpticClick(e);
+      return;
+    }
     if (state.isDrawing && dragStart) {
-      const { x, y } = dragStart;
-      if (!didDrag) {
+      if (state.currentTool === 'wall' && didDrag && wallLineEnd) {
+        placeWallLine(dragStart.x, dragStart.y, wallLineEnd.x, wallLineEnd.y);
+      } else if (!didDrag) {
+        const { x, y } = dragStart;
         if (state.currentTool.startsWith('player_')) {
           placeAt(x, y);
         } else {
@@ -1797,17 +2630,32 @@
     }
     state.isDrawing = false;
     dragStart = null;
+    wallLineEnd = null;
   });
 
   canvas.addEventListener('mouseleave', () => {
     state.isDrawing = false;
     dragStart = null;
+    wallLineEnd = null;
+    eraseDrag = false;
+    cancelMediumPaint();
     document.getElementById('mouseCoords').textContent = '—';
+  });
+
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const { x, y } = getGridPos(e);
+    if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+    eraseAt(x, y);
   });
 
   function handleCellAction(x, y) {
     if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
     if (state.currentTool.startsWith('player_')) return;
+    if (state.currentTool === 'eraser') {
+      eraseAt(x, y);
+      return;
+    }
     placeAt(x, y);
   }
 
@@ -1837,6 +2685,13 @@
       const [cx, cy] = key.split(',').map(Number);
       if (cx >= v || cy >= v) delete state.cells[key];
     }
+    const md = state.mediumDistribution;
+    if (md?.cellRegions) {
+      Object.keys(md.cellRegions).forEach((key) => {
+        const [cx, cy] = key.split(',').map(Number);
+        if (cx >= v || cy >= v) delete md.cellRegions[key];
+      });
+    }
     resizeCanvas();
     render();
   });
@@ -1853,6 +2708,22 @@
   bindRange('teamCount', 'teamCountVal', 'teamCount', (v) => {
     syncTeamsFromCount(v);
     render();
+  });
+
+  document.getElementById('physicsMode')?.addEventListener('change', (e) => {
+    state.physicsMode = e.target.value === 'simulation' ? 'simulation' : 'classic';
+    cancelSimBuild();
+    buildToolbar();
+    if (state.physicsMode === 'classic') {
+      selectTool(state.currentTool.startsWith('sim_') ? 'wall' : state.currentTool);
+    } else if (!state.currentTool.startsWith('sim_') && (state.currentTool === 'mirror' || state.currentTool === 'lens')) {
+      selectTool('sim_mirror');
+    }
+    render();
+  });
+
+  bindRange('mediumRegionCount', 'mediumRegionCountVal', 'mediumRegionCount', (v) => {
+    setMediumRegionCount(Math.max(1, Math.min(8, v)));
   });
 
   document.getElementById('initialEnergy').addEventListener('input', (e) => {
@@ -1885,11 +2756,13 @@
   // Param controls
   document.getElementById('mirrorAngle').addEventListener('input', (e) => {
     if (mirrorAngleFromDial) return;
-    const v = parseInt(e.target.value, 10);
-    mirrorDialAngle = v;
-    document.getElementById('mirrorAngleVal').textContent = v + '°';
-    mirrorAngleDial?.updateIndicator(v);
-    applyParamChange('mirror', 'angle', v);
+    mirrorAngleDial?.reset();
+    applyMirrorAngle(parseInt(e.target.value, 10));
+  });
+
+  ['btnMirrorNudgeM2', 'btnMirrorNudgeM1', 'btnMirrorNudgeP1', 'btnMirrorNudgeP2'].forEach((id, i) => {
+    const deltas = [-2, -1, 1, 2];
+    document.getElementById(id)?.addEventListener('click', () => nudgeMirrorAngle(deltas[i]));
   });
 
   document.getElementById('lensFocal').addEventListener('input', (e) => {
@@ -1903,7 +2776,8 @@
   });
 
   document.getElementById('solarConversion').addEventListener('input', (e) => {
-    applyParamChange('solar', 'conversionEnergy', Math.max(0, parseInt(e.target.value, 10) || 0));
+    const pct = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+    applyParamChange('solar', 'conversionRate', pct / 100);
   });
 
   document.getElementById('solarHp').addEventListener('input', (e) => {
@@ -2003,6 +2877,7 @@
     document.getElementById('defaultBeaconActivation').value = state.defaultBeaconActivation;
     document.getElementById('winCaptureBeacons').checked = state.winConditions.captureAllBeacons;
     document.getElementById('winDestroyTower').checked = state.winConditions.destroyEnemyMainTower;
+    document.getElementById('physicsMode').value = state.physicsMode || 'classic';
   }
 
   function importJSON(data, fileName) {
@@ -2019,6 +2894,13 @@
     state.defaultHp = { ...normalized.settings.defaultHp };
     state.defaultBeaconActivation = normalized.settings.defaultBeaconActivation;
     state.winConditions = { ...normalized.settings.winConditions };
+    state.physicsMode = normalized.physicsMode || normalized.settings.physicsMode || 'classic';
+    state.simulationSettings = { ...(normalized.simulationSettings || normalized.settings.simulationSettings || state.simulationSettings) };
+    state.simOptics = (normalized.simOptics || []).map((el, i) => ({ ...el, id: el.id || `sim_${i + 1}` }));
+    state.mediumDistribution = normalizeMediumDistribution(normalized.mediumDistribution, gs);
+    state.activeMediumRegion = 0;
+    document.getElementById('mediumRegionCount').value = state.mediumDistribution.regionCount;
+    renderMediumIndicesPanel();
 
     state.cells = {};
     normalized.elements.forEach((copy) => {
@@ -2064,7 +2946,7 @@
         return {
           ...base,
           energyPer10s: el.energyPer10s,
-          conversionEnergy: el.conversionEnergy,
+          conversionRate: el.conversionRate ?? 0.6,
           hp: el.hp,
         };
       }
@@ -2077,7 +2959,7 @@
     const beacons = elements.filter(el => el.type === 'beacon');
 
     const data = {
-      version: '1.2',
+      version: '1.5',
       meta: {
         name: 'PhyFog Map',
         createdAt: new Date().toISOString(),
@@ -2094,7 +2976,20 @@
         defaultHp: { ...state.defaultHp },
         defaultBeaconActivation: state.defaultBeaconActivation,
         winConditions: { ...state.winConditions },
+        physicsMode: state.physicsMode || 'classic',
+        simulationSettings: { ...state.simulationSettings },
       },
+      mediumDistribution: {
+        regionCount: state.mediumDistribution.regionCount,
+        refractiveIndices: [...state.mediumDistribution.refractiveIndices],
+        cellRegions: { ...(state.mediumDistribution.cellRegions || {}) },
+      },
+      simOptics: (state.simOptics || []).map((el) => ({
+        id: el.id,
+        type: el.type,
+        x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2,
+        focal: el.focal,
+      })),
       beacons: beacons.map(b => ({
         x: b.x,
         y: b.y,
@@ -2154,14 +3049,18 @@
   });
   syncMirrorAngleUI(DEFAULT_PARAMS.mirror.angle);
 
-  function mirrorDialLoop() {
-    if (mirrorAngleDial?.tickSnap()) render();
+  let mirrorDialLastTs = 0;
+  function mirrorDialLoop(ts) {
+    const dt = mirrorDialLastTs ? Math.min(0.05, (ts - mirrorDialLastTs) / 1000) : 1 / 60;
+    mirrorDialLastTs = ts;
+    if (mirrorAngleDial?.tickSnap(dt)) render();
     requestAnimationFrame(mirrorDialLoop);
   }
   requestAnimationFrame(mirrorDialLoop);
 
   function init() {
     renderTeamsEditor();
+    renderMediumIndicesPanel();
     initPlayers(state.playerCount);
     buildToolbar();
     selectTool('wall');
