@@ -14,6 +14,35 @@ export function cellAt(x, y, dx = 1, dy = 0) {
   return { gx: Math.floor(x + ex), gy: Math.floor(y + ey) };
 }
 
+/** 沿格线逐格求最近障碍/地图边界，避免固定步长跳过斜穿的格角。 */
+export function gridObstacleDistance(ctx, ox, oy, dx, dy, bandId, originKey) {
+  let { gx, gy } = cellAt(ox, oy, dx, dy);
+  const sx = Math.sign(dx);
+  const sy = Math.sign(dy);
+  const strideX = dx ? Math.abs(1 / dx) : Infinity;
+  const strideY = dy ? Math.abs(1 / dy) : Infinity;
+  let nextX = dx ? (gx + (sx > 0 ? 1 : 0) - ox) / dx : Infinity;
+  let nextY = dy ? (gy + (sy > 0 ? 1 : 0) - oy) / dy : Infinity;
+  let t = 0;
+  while (gx >= 0 && gy >= 0 && gx < ctx.gridSize && gy < ctx.gridSize) {
+    const key = cellKey(gx, gy);
+    const el = key === originKey ? null : ctx.cells[key];
+    if (el?.type === 'lead' || (el?.type === 'wall' && bandId !== 'gamma')
+        || (bandId === 'ultraviolet' && el?.type === 'mirror' && !el.uvGrade)) break;
+    t = Math.min(nextX, nextY);
+    if (!Number.isFinite(t)) return 0;
+    if (nextX <= t + 1e-9) {
+      gx += sx;
+      nextX += strideX;
+    }
+    if (nextY <= t + 1e-9) {
+      gy += sy;
+      nextY += strideY;
+    }
+  }
+  return t;
+}
+
 /** 反射/折射后挪离整数格线，减少下一步漏检 */
 export function nudgeOffGridLine(x, y, dx, dy, eps = 1e-7) {
   let nx = x;

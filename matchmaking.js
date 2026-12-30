@@ -6,15 +6,36 @@ const path = require('path');
 const db = require('./db');
 
 const COINS_PER_WIN = 50;
+const RECONNECT_MS = 45_000;
 const RANKED_MAP_PATH = path.join(__dirname, 'maps', 'rankedMap.json');
 
-let rankedMapCache = null;
+const rankedMap = JSON.parse(fs.readFileSync(RANKED_MAP_PATH, 'utf8'));
+const SPAWN_ROWS = [13, 16, 23, 26];
 
 function getRankedMap() {
-  if (!rankedMapCache) {
-    rankedMapCache = JSON.parse(fs.readFileSync(RANKED_MAP_PATH, 'utf8'));
+  const map = structuredClone(rankedMap);
+  const row = SPAWN_ROWS[Math.floor(Math.random() * SPAWN_ROWS.length)];
+  map.players[0].y = row;
+  map.players[1].y = map.settings.gridSize - 1 - row;
+  return map;
+}
+
+function ratingWindow(waitMs) {
+  return waitMs >= 20_000 ? Infinity : 100 * (1 + Math.floor(waitMs / 5_000));
+}
+
+// Discovery never claims the seat. Recheck the same conditions on room:rejoin.
+function rankedResume(room, player) {
+  if (room.gameLogic?.winner != null || room.rankedRewardsApplied) {
+    return { ok: false, isRanked: true, error: '排位已结束，请稍后重新匹配' };
   }
-  return rankedMapCache;
+  if (!player.disconnected) {
+    return { ok: false, isRanked: true, retryable: true, error: '原连接仍在线，请稍后重连' };
+  }
+  if (player.reconnectUntil > Date.now()) {
+    return { ok: true, resume: true, roomCode: room.code, playerIndex: player.playerIndex };
+  }
+  return { ok: false, isRanked: true, error: '排位重连已超时' };
 }
 
 function createMatchmaking(getIo, getRooms, deps) {
@@ -26,12 +47,8 @@ function createMatchmaking(getIo, getRooms, deps) {
     gameApiPromise,
   } = deps;
 
-  /** @type {Map<number, { socketId: string, userId: number, username: string, rating: number }>} */
   const queueByUser = new Map();
-
-  function removeFromQueue(userId) {
-    if (userId != null) queueByUser.delete(Number(userId));
-  }
+  let nextQueueCheck = 0;
 
   function removeSocketFromQueue(socketId) {
     for (const [uid, entry] of queueByUser) {
@@ -44,10 +61,7 @@ function createMatchmaking(getIo, getRooms, deps) {
   }
 
   async function autoStartRankedRoom(roomCode, room) {
-    room.players.forEach((p) => { p.ready = true; });
     const gameApi = await gameApiPromise;
-    room.gameStarted = true;
-    room.paused = false;
     await gameApi.startRoomGame(room);
     gameApi.broadcastFullState(getIo(), roomCode, room);
     getIo().to(roomCode).emit('game:start', {
@@ -58,7 +72,7 @@ function createMatchmaking(getIo, getRooms, deps) {
     });
   }
 
-  async function createRankedMatch(entry1, entry2, setCurrentRoom) {
+  async function createRankedMatch(entry1, entry2) {
     const io = getIo();
     const rooms = getRooms();
     const s1 = io.sockets.sockets.get(entry1.socketId);
@@ -71,11 +85,11 @@ function createMatchmaking(getIo, getRooms, deps) {
       code: roomCode,
       hostId: entry1.socketId,
       hostPlayerIndex: 0,
-      creatorNickname: entry1.nickname,
+      creatorNickname: entry1.username,
       creatorUserId: entry1.userId ?? null,
       mapData,
       players: [],
-      gameStarted: false,
+      gameStarted: true,
       paused: false,
       lastGameState: null,
       gameLogic: null,
@@ -84,9 +98,7 @@ function createMatchmaking(getIo, getRooms, deps) {
       _returnLobbyScheduled: false,
     };
 
-    const slots = [0, 1];
-    [entry1, entry2].forEach((entry, i) => {
-      const slot = slots[i];
+    [entry1, entry2].forEach((entry, slot) => {
       room.players.push({
         id: entry.socketId,
         nickname: entry.username,
@@ -102,8 +114,8 @@ function createMatchmaking(getIo, getRooms, deps) {
     rooms.set(roomCode, room);
     s1.join(roomCode);
     s2.join(roomCode);
-    setCurrentRoom(s1, roomCode);
-    setCurrentRoom(s2, roomCode);
+    s1.currentRoom = roomCode;
+    s2.currentRoom = roomCode;
 
     s1.emit('match:found', {
       roomCode,
@@ -119,18 +131,44 @@ function createMatchmaking(getIo, getRooms, deps) {
     });
 
     broadcastLobby(roomCode);
-    await autoStartRankedRoom(roomCode, room);
+    try {
+      await autoStartRankedRoom(roomCode, room);
+    } catch (err) {
+      closeRankedRoom(room, '排位启动失败，请重新匹配');
+      throw err;
+    }
     return true;
   }
 
-  function tryMatchmake(setCurrentRoom) {
+  function tryMatchmake(now) {
+    nextQueueCheck = now + 1000;
+    const sockets = getIo().sockets.sockets;
+    for (const entry of queueByUser.values()) {
+      const socket = sockets.get(entry.socketId);
+      if (!socket?.connected || socket.currentRoom) queueByUser.delete(entry.userId);
+    }
+    // Oldest player has priority. Only compare later entries, whose wait is shorter.
     const entries = [...queueByUser.values()];
-    while (entries.length >= 2) {
-      const a = entries.shift();
-      const b = entries.shift();
+    for (let i = 0; i < entries.length - 1; i++) {
+      const a = entries[i];
+      if (!queueByUser.has(a.userId)) continue;
+      let b = null;
+      let best = Infinity;
+      const limit = ratingWindow(now - a.queuedAt);
+      for (let j = i + 1; j < entries.length; j++) {
+        const candidate = entries[j];
+        if (!queueByUser.has(candidate.userId)) continue;
+        const gap = Math.abs(candidate.rating - a.rating);
+        if (gap <= limit && gap < best) {
+          b = candidate;
+          best = gap;
+          if (gap === 0) break;
+        }
+      }
+      if (!b) continue;
       queueByUser.delete(a.userId);
       queueByUser.delete(b.userId);
-      createRankedMatch(a, b, setCurrentRoom).catch((err) => {
+      createRankedMatch(a, b).catch((err) => {
         console.error('[matchmaking]', err);
       });
     }
@@ -142,84 +180,105 @@ function createMatchmaking(getIo, getRooms, deps) {
 
     const user = db.findUserById(socket.userId);
     if (!user) return ack?.({ ok: false, error: '用户不存在' });
+    for (const room of getRooms().values()) {
+      if (!room.isRanked) continue;
+      const player = room.players.find(p => p.userId === user.id);
+      if (player) return ack?.(rankedResume(room, player));
+    }
+    const existing = queueByUser.get(user.id);
+    if (existing && existing.socketId !== socket.id) {
+      return ack?.({ ok: false, error: '此账号已在匹配中' });
+    }
+    if (existing) return ack?.({ ok: true, status: 'waiting', queueSize: getQueueSize() });
 
-    removeFromQueue(socket.userId);
+    const now = Date.now();
     queueByUser.set(socket.userId, {
       socketId: socket.id,
       userId: socket.userId,
       username: socket.username || user.username,
       rating: user.rating ?? db.INITIAL_RATING,
+      queuedAt: now,
     });
 
     ack?.({ ok: true, status: 'waiting', queueSize: getQueueSize() });
-    tryMatchmake((sock, code) => { sock.currentRoom = code; });
+    if (queueByUser.size > 1) tryMatchmake(now);
   }
 
   function cancel(socket, ack) {
-    removeFromQueue(socket.userId);
+    if (queueByUser.get(socket.userId)?.socketId === socket.id) queueByUser.delete(socket.userId);
     ack?.({ ok: true });
   }
 
-  function applyRankedRewards(room, io) {
-    if (!room.isRanked || room.rankedRewardsApplied || room.gameLogic?.winner == null) return;
-    room.rankedRewardsApplied = true;
-
-    const winnerIdx = room.gameLogic.winner;
-    const rankedPlayers = room.players.filter((p) => p.userId != null && !p.disconnected);
-    if (rankedPlayers.length < 2) return;
-
-    const winnerEntry = rankedPlayers.find((p) => p.playerIndex === winnerIdx)
-      || rankedPlayers.find((p) => {
-        const gp = room.gameLogic.players[p.playerIndex];
-        return gp?.alive;
-      });
-    const loserEntry = rankedPlayers.find((p) => p.playerIndex !== winnerEntry?.playerIndex);
-    if (!winnerEntry || !loserEntry) return;
-
-    const winnerUser = db.findUserById(winnerEntry.userId);
-    const loserUser = db.findUserById(loserEntry.userId);
-    if (!winnerUser || !loserUser) return;
-
-    const delta = db.computeRankDelta(winnerUser.rating, loserUser.rating);
-    const newWinner = db.updateUser(winnerUser.id, {
-      rating: winnerUser.rating + delta,
-      coins: (winnerUser.coins ?? 0) + COINS_PER_WIN,
-    });
-    const newLoser = db.updateUser(loserUser.id, {
-      rating: Math.max(0, loserUser.rating - delta),
-    });
-
-    const payloadFor = (player, result, isWinner) => {
-      if (!player.id) return;
-      io.to(player.id).emit('match:result', {
-        isRanked: true,
-        win: isWinner,
-        ratingDelta: isWinner ? delta : -delta,
-        coinsDelta: isWinner ? COINS_PER_WIN : 0,
-        user: result,
-      });
-    };
-
-    payloadFor(winnerEntry, newWinner, true);
-    payloadFor(loserEntry, newLoser, false);
+  function closeRankedRoom(room, message = '排位已结束，可重新匹配') {
+    const io = getIo();
+    io.to(room.code).emit('room:dissolved', { isRanked: true, message });
+    for (const player of room.players) {
+      const socket = io.sockets.sockets.get(player.id);
+      if (socket?.currentRoom !== room.code) continue;
+      socket.leave(room.code);
+      socket.currentRoom = null;
+    }
+    getRooms().delete(room.code);
   }
 
-  function processRankedRewards(rooms, io) {
-    for (const room of rooms.values()) {
-      if (!room.isRanked || room.rankedRewardsApplied) continue;
-      if (!room.gameLogic || room.gameLogic.winner == null) continue;
-      applyRankedRewards(room, io);
+  function settle(room, now) {
+    const winner = room.players.find(p => p.playerIndex === room.gameLogic.winner);
+    const loser = room.players.find(p => p !== winner);
+    let results;
+    try {
+      results = db.settleRankedMatch(winner.userId, loser.userId, COINS_PER_WIN);
+    } catch (err) {
+      room.retryAt = now + 5000;
+      console.error('[ranked:settle]', room.code, err.code || err.name);
+      return;
+    }
+    room.rankedRewardsApplied = true;
+    room.closeAt = now + 6000;
+    [winner, loser].forEach((player, i) => {
+      if (!player.id) return;
+      getIo().to(player.id).emit('match:result', {
+        isRanked: true, reason: room.resultReason || 'win', ...results[i],
+      });
+    });
+  }
+
+  function forfeit(room, player, reason) {
+    if (room.gameLogic.winner != null) return;
+    room.resultReason = reason;
+    room.gameLogic.winner = room.players.find(p => p !== player).playerIndex;
+  }
+
+  function tick(gameApi, now = Date.now()) {
+    if (queueByUser.size > 1 && now >= nextQueueCheck) tryMatchmake(now);
+    for (const room of getRooms().values()) {
+      if (!room.isRanked || !room.gameLogic) continue;
+      if (room.rankedRewardsApplied) {
+        if (room.closeAt <= now) closeRankedRoom(room);
+        continue;
+      }
+      if (room.gameLogic.winner == null) {
+        const offline = room.players.find(p => p.disconnected && p.reconnectUntil <= now);
+        if (!offline) continue;
+        if (room.players.every(p => p.disconnected)) {
+          if (room.players.every(p => p.reconnectUntil <= now)) closeRankedRoom(room);
+          continue;
+        }
+        forfeit(room, offline, 'timeout');
+      }
+      if (room.retryAt > now) continue;
+      if (room.resultReason && !room.retryAt) gameApi.broadcastFullState(getIo(), room.code, room);
+      settle(room, now);
     }
   }
 
   return {
     enqueue,
     cancel,
-    removeFromQueue,
     removeSocketFromQueue,
-    processRankedRewards,
+    forfeit,
+    tick,
     getQueueSize,
   };
 }
 
-module.exports = { createMatchmaking, COINS_PER_WIN };
+module.exports = { createMatchmaking, rankedResume, COINS_PER_WIN, RECONNECT_MS };

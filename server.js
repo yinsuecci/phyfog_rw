@@ -9,7 +9,7 @@ const path = require('path');
 
 const db = require('./db');
 const { createAuthRouter, verifyToken } = require('./authRoutes');
-const { createMatchmaking } = require('./matchmaking');
+const { createMatchmaking, rankedResume, RECONNECT_MS } = require('./matchmaking');
 
 const gameApiPromise = import('./serverGame.mjs');
 
@@ -32,8 +32,8 @@ app.use((req, res, next) => {
   next();
 });
 
-/** @type {Set<number>} */
-const onlineUserIds = new Set();
+/** @type {Map<number, number>} */
+const connectionsByUser = new Map();
 
 /** @type {Map<string, object>} */
 const rooms = new Map();
@@ -56,6 +56,7 @@ function getRoomList(room) {
     teamId: p.teamId,
     isLobbyObserver: !!p.isLobbyObserver,
     disconnected: !!p.disconnected,
+    reconnectUntil: p.reconnectUntil ?? null,
   }));
 }
 
@@ -105,6 +106,7 @@ function broadcastLobby(roomCode) {
   syncRoomHostId(room);
   io.to(roomCode).emit('lobby:update', {
     roomCode,
+    serverTime: Date.now(),
     players: getRoomList(room),
     slots: getRoomSlotInfo(room),
     mapName: room.mapData?.meta?.name || null,
@@ -262,11 +264,14 @@ function attachSocketUser(socket) {
   if (!user) return;
   socket.userId = user.id;
   socket.username = user.username;
-  onlineUserIds.add(user.id);
+  connectionsByUser.set(user.id, (connectionsByUser.get(user.id) ?? 0) + 1);
 }
 
 function detachSocketUser(socket) {
-  if (socket.userId != null) onlineUserIds.delete(socket.userId);
+  if (socket.userId == null) return;
+  const count = connectionsByUser.get(socket.userId);
+  if (count > 1) connectionsByUser.set(socket.userId, count - 1);
+  else connectionsByUser.delete(socket.userId);
 }
 
 const matchmaking = createMatchmaking(
@@ -282,8 +287,11 @@ const matchmaking = createMatchmaking(
 );
 
 app.use(express.json());
-app.use('/api/auth', createAuthRouter(() => onlineUserIds));
+app.use('/api/auth', createAuthRouter(() => connectionsByUser));
 app.use(express.static(path.join(__dirname, 'public')));
+app.get('/maps/rankedMap.json', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'maps', 'rankedMap.json'));
+});
 app.get('/map-editor.html', (_req, res) => {
   res.sendFile(path.join(__dirname, 'map-editor.html'));
 });
@@ -307,6 +315,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:create', ({ nickname }, ack) => {
+    if (rooms.has(socket.currentRoom)) return ack?.({ ok: false, error: '已在房间中' });
     if (!nickname?.trim()) {
       return ack?.({ ok: false, error: '需要昵称' });
     }
@@ -340,6 +349,7 @@ io.on('connection', (socket) => {
       userId: socket.userId ?? null,
     });
 
+    matchmaking.removeSocketFromQueue(socket.id);
     rooms.set(roomCode, room);
     socket.currentRoom = roomCode;
     socket.join(roomCode);
@@ -354,12 +364,14 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:join', ({ roomCode, nickname }, ack) => {
+    if (rooms.has(socket.currentRoom)) return ack?.({ ok: false, error: '已在房间中' });
     const room = rooms.get(roomCode);
     if (!room) return ack?.({ ok: false, error: '房间不存在' });
-    if (room.gameStarted) {
+    if (room.isRanked || room.gameStarted) {
       return ack?.({ ok: false, error: '游戏进行中，请刷新页面自动重连' });
     }
 
+    matchmaking.removeSocketFromQueue(socket.id);
     room.players.push({
       id: socket.id,
       nickname: nickname.trim().slice(0, 16),
@@ -448,12 +460,26 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:rejoin', async ({ roomCode, nickname, playerIndex: preferredIndex }, ack) => {
+    if (rooms.has(socket.currentRoom)) return ack?.({ ok: false, error: '已在房间中' });
     const room = rooms.get(roomCode);
     if (!room) return ack?.({ ok: false, error: '房间不存在' });
 
-    const slot = claimPlayerSlot(room, socket.id, nickname, preferredIndex, socket.userId);
-    if (slot < 0) return ack?.({ ok: false, error: '无可用席位' });
+    let slot;
+    if (room.isRanked) {
+      const player = socket.userId && room.players.find(p => p.userId === socket.userId);
+      if (!player) return ack?.({ ok: false, isRanked: true, error: '无可用席位' });
+      const status = rankedResume(room, player);
+      if (!status.ok) return ack?.(status);
+      slot = player.playerIndex;
+      player.id = socket.id;
+      player.disconnected = false;
+      player.reconnectUntil = null;
+    } else {
+      slot = claimPlayerSlot(room, socket.id, nickname, preferredIndex, socket.userId);
+      if (slot < 0) return ack?.({ ok: false, error: '无可用席位' });
+    }
 
+    matchmaking.removeSocketFromQueue(socket.id);
     socket.currentRoom = roomCode;
     socket.join(roomCode);
 
@@ -468,6 +494,7 @@ io.on('connection', (socket) => {
         isHost,
         playerIndex: slot,
         inGame: true,
+        isRanked: !!room.isRanked,
         paused: room.paused,
       });
 
@@ -498,7 +525,7 @@ io.on('connection', (socket) => {
 
   socket.on('lobby:ready', ({ ready }) => {
     const room = rooms.get(socket.currentRoom);
-    if (!room) return;
+    if (!room || room.isRanked) return;
     const p = room.players.find((pl) => pl.id === socket.id);
     if (!p) return;
     if (!room.mapData && !p.isLobbyObserver) return;
@@ -530,6 +557,17 @@ io.on('connection', (socket) => {
     const room = rooms.get(roomCode);
     if (!room) return ack?.({ ok: false, error: '不在房间中' });
 
+    if (room.isRanked) {
+      const player = room.players.find(p => p.id === socket.id);
+      if (!player || !room.gameLogic) return ack?.({ ok: false, error: '排位尚未开始' });
+      matchmaking.forfeit(room, player, 'leave');
+      player.id = null;
+      player.disconnected = true;
+      socket.leave(roomCode);
+      socket.currentRoom = null;
+      return ack?.({ ok: true });
+    }
+
     removePlayerFromRoom(room, socket.id);
     socket.leave(roomCode);
     socket.currentRoom = null;
@@ -548,6 +586,7 @@ io.on('connection', (socket) => {
     const roomCode = socket.currentRoom;
     const room = rooms.get(roomCode);
     if (!room) return ack?.({ ok: false, error: '不在房间中' });
+    if (room.isRanked) return ack?.({ ok: false, error: '排位对局不可解散' });
     if (!isRoomCreator(room, socket.id)) return ack?.({ ok: false, error: '仅房主可解散房间' });
 
     if (room.gameStarted) {
@@ -556,8 +595,12 @@ io.on('connection', (socket) => {
     }
     io.to(roomCode).emit('room:dissolved', { message: '房间已解散' });
     rooms.delete(roomCode);
-    socket.leave(roomCode);
-    socket.currentRoom = null;
+    for (const player of room.players) {
+      const member = io.sockets.sockets.get(player.id);
+      if (member?.currentRoom !== roomCode) continue;
+      member.leave(roomCode);
+      member.currentRoom = null;
+    }
     ack?.({ ok: true });
   });
 
@@ -569,6 +612,7 @@ io.on('connection', (socket) => {
     if (room.isRanked) {
       return ack?.({ ok: false, error: '排位对局由系统自动开始' });
     }
+    if (room.gameStarted) return ack?.({ ok: false, error: '对局已开始' });
     if (!room.mapData) {
       return ack?.({ ok: false, error: '请先载入地图' });
     }
@@ -607,7 +651,7 @@ io.on('connection', (socket) => {
 
   socket.on('game:pause', async ({ paused }) => {
     const room = rooms.get(socket.currentRoom);
-    if (!room || !room.gameStarted) return;
+    if (!room || !room.gameStarted || room.isRanked) return;
     if (getPlayerIndex(room, socket.id) < 0) return;
 
     const gameApi = await gameApiPromise;
@@ -647,7 +691,7 @@ io.on('connection', (socket) => {
 
   socket.on('game:return-lobby', async () => {
     const room = rooms.get(socket.currentRoom);
-    if (!room) return;
+    if (!room || room.isRanked) return;
     const gameApi = await gameApiPromise;
     const canReturn = isRoomCreator(room, socket.id)
       || (room.gameLogic?.winner != null);
@@ -667,6 +711,16 @@ io.on('connection', (socket) => {
     if (player) {
       player.disconnected = true;
       player.id = null;
+    }
+
+    if (room.isRanked) {
+      if (!player || room.gameLogic?.winner != null) return;
+      player.reconnectUntil = Date.now() + RECONNECT_MS;
+      io.to(room.code).emit('player:disconnected', {
+        message: '对手断线，45 秒内未重连将判负',
+      });
+      broadcastLobby(room.code);
+      return;
     }
 
     const activeCount = room.players.filter((p) => !p.disconnected).length;
@@ -689,7 +743,7 @@ gameApiPromise.then((gameApi) => {
   console.log(`[PhyFog] Server game loop ${Math.round(1000 / ms)} Hz`);
   setInterval(() => {
     gameApi.tickRooms(rooms, io, broadcastLobby);
-    matchmaking.processRankedRewards(rooms, io);
+    matchmaking.tick(gameApi);
   }, ms);
 });
 

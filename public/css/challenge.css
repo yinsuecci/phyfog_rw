@@ -1,0 +1,256 @@
+/* Single-player optics bench. The original fire control stays bound to the game. */
+#gameScreen.is-challenge .game-layout { background: var(--ui-paper); }
+#gameScreen.is-challenge :is(.game-top-bar, .game-hud, .tool-tabs, .sidebar-build,
+  .sidebar-unit, .sidebar-view, .mobile-controls, .aim-dial-stack, #mirrorBuildDial),
+#gameScreen.is-challenge .sidebar-bands > :not(.fire-btn-wrap),
+#gameScreen.is-challenge:has(#challengeNext:not(.hidden)) .sidebar-bands { display: none !important; }
+
+.challenge-panel, .challenge-heading, .challenge-actions, .diagram-options,
+.measure, .optic-stops, .challenge-budget dl > div { display: flex; align-items: center; }
+.challenge-panel {
+  padding: 13px 24px; gap: 19px;
+  background: var(--ui-bg); border-bottom: 1px solid var(--ui-rule);
+}
+.challenge-heading { font-size: 16px; border-left: 1px solid var(--ui-rule); gap: 20px; padding-left: 20px; }
+.challenge-heading span { color: var(--ui-sub); }
+.challenge-panel select { margin-left: auto; }
+.challenge-actions { gap: 9px; }
+#gameScreen .challenge-actions .btn { min-height: 34px; font-size: 14px; padding-inline: 16px; }
+.challenge-actions .btn:disabled { opacity: .48; cursor: default; }
+
+#gameScreen.is-challenge .game-body { flex-direction: row-reverse; }
+#gameScreen.is-challenge .game-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.is-challenge #canvasWrap { grid-column: 2; grid-row: 1; min-width: 0; }
+.is-challenge .diagram-caption {
+  grid-column: 1 / -1; grid-row: 2; text-align: center;
+  padding: 6px 12px 3.5vh; color: var(--ui-ink); font-size: 17px;
+}
+[data-theme="lab"] .is-challenge .diagram-tools {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 10px; padding: 18px 7px;
+  border-right: 1px solid var(--ui-rule); background: var(--ui-bg);
+}
+.diagram-tools button {
+  border: 0; background: none; display: grid; place-items: center;
+  color: var(--ui-ink); cursor: pointer; width: 38px; height: 38px;
+}
+.diagram-tools button:hover { background: var(--ui-soft); color: var(--ui-accent); }
+.diagram-tools svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+
+#gameScreen.is-challenge .game-sidebar {
+  --spacing: clamp(14px, 2.8vh, 36px);
+  min-width: 0; width: clamp(305px, 25vw, 452px);
+  display: flex; flex-direction: column;
+  gap: var(--spacing); font-size: 15px;
+  background: var(--ui-bg); border: 0; border-left: 1px solid var(--ui-rule);
+  padding: var(--spacing) clamp(20px, 2.2vw, 40px);
+}
+#gameScreen.is-challenge .sidebar-bands, .is-challenge .fire-btn-wrap {
+  display: block; flex: none; order: 1; border: none; margin: 0; padding: 0;
+}
+#gameScreen.is-challenge :is(#btnFire, #challengeNext) { font-size: 17px; min-height: 48px; }
+#gameScreen.is-challenge #btnFire kbd { display: none; }
+.is-challenge .challenge-readout {
+  display: flex; flex-direction: column; gap: var(--spacing); flex: 1 0 auto;
+}
+.challenge-readout h3 { font: 600 18px/1.4 var(--ui-heading); margin-bottom: 14px; }
+.challenge-brief { line-height: 1.75; }
+#challengeGoal { color: var(--ui-sub); }
+#challengeLaw { display: none; }
+[data-theme="lab"] :is(#challengeTitle, #challengeStage) { display: none; }
+[data-theme="lab"] .challenge-brief { order: 1; font-size: 14px; }
+[data-theme="lab"] #challengeNext { order: 2; }
+.instrument { padding-bottom: var(--spacing); border-bottom: 1px solid var(--ui-rule); }
+.measure, .optic-stops, .challenge-budget dl > div { justify-content: space-between; }
+.measure { min-height: 39px; }
+.measure output, #opticValue, .challenge-budget dd { font-family: var(--ui-mono); font-size: 16px; }
+.measure output { font-family: inherit; }
+#opticValue {
+  background: var(--ui-paper); border: 1px solid var(--ui-rule); border-radius: 2px;
+  width: 5em; height: 34px; text-align: right; padding-inline: 6px;
+  color: var(--ui-ink); margin-right: 4px;
+}
+#opticSlider { width: 100%; margin-top: 14px; cursor: pointer; vertical-align: middle; }
+#opticSlider:disabled, #opticValue:disabled { opacity: 1; cursor: default; -webkit-text-fill-color: currentColor; }
+.optic-stops button {
+  font: 14px var(--ui-mono); border: 0; color: var(--ui-sub); background: none;
+  min-height: 32px; min-width: 28px; cursor: pointer;
+}
+.optic-stops button:disabled { color: var(--ui-sub); cursor: default; }
+.optic-stops button:enabled:hover { color: var(--ui-accent); text-decoration: underline; }
+.diagram-options { gap: 12px 20px; flex-wrap: wrap; }
+.diagram-options label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.diagram-options input { width: 16px; height: 16px; }
+.challenge-budget { margin-top: auto; border-top: 1px solid var(--ui-rule); padding-top: var(--spacing); }
+.challenge-budget dl > div { min-height: 36px; }
+.challenge-budget dd { font-weight: 600; }
+
+:where(:root:not([data-theme="lab"])) .challenge-panel {
+  background: none; margin: 0 3.5vw; padding: 16px 0; border-color: var(--ui-ink);
+}
+:root:not([data-theme="lab"]) .challenge-heading { display: none; }
+:where(:root:not([data-theme="lab"])) #gameScreen .challenge-actions .btn { background: none; border-color: transparent; font-size: 16px; }
+:where(:root:not([data-theme="lab"])) #gameScreen.is-challenge .game-sidebar {
+  background: none; border: 0; width: clamp(324px, 31vw, 520px);
+  padding: 4vh 4.5vw 5vh 2vw; font-size: 16px;
+}
+#challengeStage { font: 600 19px var(--ui-mono); color: var(--ui-accent); }
+#challengeTitle { margin-block: 6px 13px; font: 700 clamp(26px, 2.6vw, 44px)/1.3 var(--ui-heading); }
+:root:not([data-theme="lab"]) .challenge-budget h3 { display: none; }
+:where(:root:not([data-theme="lab"])) .challenge-budget { padding-top: 4px; border-top-color: var(--ui-ink); }
+:where(:root:not([data-theme="lab"])) .challenge-budget dl > div { border-bottom: 1px solid var(--ui-rule); min-height: 41px; }
+[data-theme="book"] .is-challenge .diagram-caption { display: block; }
+[data-theme="chalk"] #gameScreen.is-challenge .game-body { flex-direction: row; }
+[data-theme="chalk"] #gameScreen.is-challenge .game-layout::after {
+  content: ""; position: fixed; inset: 0; z-index: 1;
+  pointer-events: none; opacity: .066;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='144'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.69' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' d='M0 0h144v144H0z'/%3E%3C/svg%3E");
+}
+[data-theme="chalk"] #gameScreen.is-challenge .game-sidebar { padding-left: 4.5vw; padding-right: 2vw; }
+[data-theme="chalk"] #challengeTitle { display: table; padding: 0 5px 8px; border-bottom: 2px solid var(--ui-accent); transform: rotate(-1deg); }
+[data-theme="chalk"] #gameScreen.is-challenge :is(#btnFire, #challengeNext):enabled {
+  background: transparent; border: 2px solid var(--ui-accent); color: var(--ui-accent);
+}
+[data-theme="chalk"] .challenge-budget dl > div { border-bottom-style: dashed; }
+
+/* On a printed page or board, a placed optic becomes a short figure annotation. */
+@media (min-width: 769px) {
+  :where([data-theme="book"], [data-theme="chalk"]) .instrument:has(:disabled) {
+    display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+    border: 0; padding: 0;
+  }
+  :where([data-theme="book"], [data-theme="chalk"]) .instrument:has(:disabled) h3 { margin-bottom: 0; }
+  :where([data-theme="book"], [data-theme="chalk"]) .instrument:has(:disabled) :is(div.measure > span, #opticSlider, .optic-stops) { display: none; }
+  :where([data-theme="book"], [data-theme="chalk"]) label.measure:has(:disabled) { margin-left: auto; }
+  :where([data-theme="book"], [data-theme="chalk"]) #opticValue:disabled {
+    width: 2.45em; height: auto; padding: 0; margin: 0; border: none; appearance: textfield; background: transparent;
+  }
+  #opticValue:disabled::-webkit-inner-spin-button { appearance: none; }
+  [data-theme="lab"] .diagram-options { flex-direction: column; align-items: flex-start; }
+  [data-theme="lab"] .challenge-budget { margin-top: 0; }
+  [data-theme="lab"] .challenge-brief { margin-top: auto; }
+  [data-theme="lab"] .challenge-budget dd, [data-theme="lab"] .measure output {
+    width: 54%; padding: 5px 10px;
+    border: 1px solid var(--ui-rule); border-radius: 2px;
+    background: var(--ui-paper); font-weight: 400;
+  }
+  [data-theme="lab"] .challenge-budget dl > div { min-height: 44px; }
+  [data-theme="lab"] label.measure > span:last-child {
+    width: 54%; display: flex; align-items: center; gap: 6px;
+  }
+  [data-theme="lab"] #opticValue {
+    padding-left: 10px; flex: 1; min-width: 0; text-align: left; margin-right: 0;
+  }
+}
+@media (min-width: 921px) and (min-height: 720px) {
+  .game-sidebar .challenge-actions { order: 2; justify-content: space-between; }
+  #gameScreen .game-sidebar .challenge-actions .btn { font-size: 19px; }
+  :root:not([data-theme="lab"]) #gameScreen.is-challenge :is(#btnFire, #challengeNext) {
+    font-size: 22px; font-weight: 600; letter-spacing: .08em; min-height: 56px;
+  }
+  [data-theme="chalk"] .challenge-panel { border: 0; margin-inline: 4.5vw; }
+  [data-theme="chalk"] #challengeStage { display: none; }
+  [data-theme="chalk"] #challengeLaw { display: block; font-size: 1.22em; padding-block: 4px 8px; }
+  [data-theme="chalk"] #challengeTitle { border-color: currentColor; font-weight: 500; }
+  :root:not([data-theme="lab"]) .challenge-readout:has(#opticSlider:disabled) {
+    justify-content: space-evenly;
+  }
+  :root:not([data-theme="lab"]) .challenge-readout:has(#opticSlider:disabled) .challenge-budget {
+    border: 0; margin-top: 0; font-size: clamp(18px, 1.45vw, 26px);
+  }
+  :root:not([data-theme="lab"]) .challenge-budget dl > div { border: none; }
+  :root:not([data-theme="lab"]) .challenge-budget dd { font-size: inherit; font-weight: 500; }
+  :root:not([data-theme="lab"]) .challenge-readout:has(#opticSlider:disabled) #challengeTitle {
+    font-size: clamp(32px, 3.4vw, 58px);
+  }
+  :root:not([data-theme="lab"]) .challenge-brief { font-size: clamp(17px, 1.26vw, 22px); }
+  [data-theme="book"] #challengeStage { font-size: 23px; }
+  [data-theme="book"] .challenge-panel { padding-block: 9px; }
+  [data-theme="book"] .is-challenge .diagram-caption { font-size: 21px; font-weight: 600; }
+}
+
+@media (min-height: 831px) and (max-height: 1000px) {
+  :root:not([data-theme="lab"]) #gameScreen.is-challenge .game-sidebar:has(#opticSlider:enabled) {
+    --spacing: 1.7vh; padding-block: 2vh;
+  }
+}
+@media (max-height: 830px) {
+  :root #gameScreen.is-challenge .game-sidebar { --spacing: 12px; padding-block: 14px; font-size: 14px; }
+  :root .challenge-readout h3 { font-size: 16px; margin-bottom: 6px; }
+  :root #challengeTitle { font-size: 26px; margin-block: 3px 5px; padding-bottom: 3px; }
+  :root .challenge-budget dl > div, .measure { min-height: 30px; }
+  [data-theme="lab"] .diagram-options { flex-direction: row; }
+  [data-theme="lab"] .challenge-budget dl > div { min-height: 36px; }
+  [data-theme="lab"] .challenge-budget dd { padding-block: 3px; }
+  :root .challenge-panel { padding-block: 8px; }
+  #opticSlider { margin-top: 8px; }
+  :root .challenge-brief { font-size: 15px; line-height: 1.5; }
+  :root #gameScreen .game-sidebar .challenge-actions .btn { padding-block: 3px; font-size: 16px; }
+  :root #gameScreen.is-challenge .game-sidebar:has(#opticSlider:enabled) #challengeLaw { display: none; }
+  :root #gameScreen.is-challenge .game-sidebar:has(#opticSlider:enabled) #btnFire { min-height: 44px; font-size: 17px; }
+}
+@media (max-width: 920px) {
+  .challenge-heading span { display: none; }
+  .challenge-panel { gap: 10px; }
+  #gameScreen .challenge-actions .btn { padding-inline: 9px; }
+}
+@media (max-width: 768px) and (orientation: portrait), (max-width: 560px) {
+  :root #gameScreen .challenge-panel {
+    margin: 0; padding: max(9px, env(safe-area-inset-top)) 12px 9px;
+    gap: 8px; border-color: var(--ui-rule);
+  }
+  .challenge-heading, .is-challenge .diagram-caption,
+  [data-theme="lab"] .is-challenge .diagram-tools { display: none; }
+  :root #challengePanel .brand-mark { font-size: 19px; }
+  .challenge-actions { gap: 4px; }
+  :root #gameScreen .challenge-actions .btn { padding-inline: 6px; font-size: 13px; }
+  :root #gameScreen.is-challenge .game-body { flex-direction: column-reverse; }
+  :root #gameScreen.is-challenge .game-sidebar {
+    width: 100%; flex: none; max-height: 48dvh; padding: 10px 16px max(14px, env(safe-area-inset-bottom));
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px;
+    font-size: 13px; border: none; border-top: 1px solid var(--ui-rule);
+  }
+  .is-challenge .challenge-readout { display: contents; }
+  :root .challenge-brief { grid-column: 1 / -1; grid-row: 1; font-size: 13px; line-height: 1.5; }
+  :root #challengeStage { display: none; }
+  :root #challengeTitle { display: inline; font-size: 16px; margin-right: 7px; border: 0; padding: 0; }
+  #challengeGoal { display: inline; }
+  .instrument {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    grid-column: 1 / -1; grid-row: 2; gap: 0 7px; padding: 0; border: 0;
+  }
+  .challenge-readout .instrument h3, .measure output { font-size: 14px; margin: 0; }
+  div.measure > span { display: none; }
+  #opticValue { width: 3.2em; margin-left: 6px; height: 30px; padding: 0 4px; }
+  #opticSlider, .optic-stops { grid-column: 1 / -1; margin-top: 5px; }
+  .optic-stops { margin-top: 0; }
+  .optic-stops button { min-height: 29px; min-width: 32px; }
+  .diagram-options { grid-column: 1; grid-row: 4; gap: 8px; }
+  .diagram-options label { gap: 4px; }
+  :root .challenge-budget { grid-column: 1 / -1; grid-row: 3; margin: 0; border: none; padding: 0; }
+  .challenge-budget h3 { display: none; }
+  .challenge-budget dl { display: flex; justify-content: space-between; }
+  :root .challenge-budget dl > div { min-height: 0; gap: 5px; border: 0; }
+  [data-theme="lab"] .challenge-budget dl > div { min-height: 0; }
+  [data-theme="lab"] .challenge-budget dd { padding: 0; }
+  .challenge-budget dd { font-size: 14px; }
+  #challengeNext, .is-challenge .sidebar-bands { grid-column: 2; grid-row: 4; }
+  #gameScreen.is-challenge :is(#btnFire, #challengeNext) { font-size: 15px; min-height: 40px; padding: 7px 14px; }
+}
+@media (max-width: 365px) {
+  .challenge-panel .brand-mark { display: none; }
+  .challenge-panel select { margin: 0 auto 0 0; }
+  :root #gameScreen.is-challenge .game-sidebar { padding-inline: 9px; font-size: 12px; }
+}
+@media (min-width: 561px) and (max-height: 500px) and (orientation: landscape) {
+  :root #gameScreen .challenge-panel { padding: 5px 10px; margin: 0; }
+  .challenge-heading { display: none; }
+  :root #gameScreen.is-challenge .game-sidebar { width: 260px; padding: 9px 14px; }
+  .diagram-options { gap: 8px; }
+  .is-challenge .sidebar-bands { position: sticky; bottom: 0; }
+  [data-theme="book"] .is-challenge .diagram-caption { display: none; }
+}

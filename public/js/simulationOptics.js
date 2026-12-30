@@ -2,7 +2,7 @@
  * simulationOptics.js — 仿真光学版：交点光学元件、光束扇、衰减与比例伤害
  */
 import { BANDS, cellKey, degToRad, normalizeAngle, roundStat } from './constants.js';
-import { reflectAtMirror, findNearestMirrorHit, cellAt, nudgeOffGridLine } from './mirrorUtils.js';
+import { reflectAtMirror, findNearestMirrorHit, cellAt, gridObstacleDistance, nudgeOffGridLine } from './mirrorUtils.js';
 import {
   bandRefractsInMedium, findNextCellMediumCrossing, mediumDistributionActive,
   refractAtCellInterface,
@@ -143,21 +143,6 @@ function appliesAttenuation(bandId) {
   return bandId !== 'gamma' && bandId !== 'radio';
 }
 
-function wallBlocksBefore(ctx, ox, oy, dx, dy, maxT, gs, skipKey, bandId) {
-  let t = 0;
-  while (t + 1e-6 < maxT) {
-    t += 0.05;
-    const { gx, gy } = cellAt(ox + dx * t, oy + dy * t, dx, dy);
-    if (gx < 0 || gy < 0 || gx >= gs || gy >= gs) return false;
-    const key = cellKey(gx, gy);
-    if (skipKey && key === skipKey) continue;
-    const el = ctx.cells?.[key];
-    if (el?.type === 'wall' || el?.type === 'lead') return true;
-    if (bandId === 'ultraviolet' && el?.type === 'mirror' && !el.uvGrade) return true;
-  }
-  return false;
-}
-
 function traceSingleRay(ctx, origin, angleDeg, bandId, energy, shooterIdx, options) {
   const band = BANDS[bandId];
   const gs = ctx.gridSize;
@@ -175,6 +160,7 @@ function traceSingleRay(ctx, origin, angleDeg, bandId, energy, shooterIdx, optio
   let bounces = 0;
   let skipOpticId = null;
   let skipClassicMirrorKey = null;
+  let remaining = null;
   const passedLenses = new Set();
   let lastGx = Math.floor(x);
   let lastGy = Math.floor(y);
@@ -198,9 +184,11 @@ function traceSingleRay(ctx, origin, angleDeg, bandId, energy, shooterIdx, optio
   };
 
   for (let step = 0; step < MAX_TRACE; step++) {
+    remaining ??= gridObstacleDistance(ctx, x, y, dx, dy, bandId, options.shootOriginKey);
+    const stepLength = Math.min(STEP, remaining);
     if (useMedium && bounces < MAX_BOUNCES) {
       const mb = findNextCellMediumCrossing(x, y, dx, dy, ctx.mediumDistribution, gs);
-      if (mb && mb.hit.t <= STEP + 1e-6) {
+      if (mb && mb.hit.t <= stepLength + 1e-6) {
         pushPoint(mb.hit.px, mb.hit.py);
         const refr = refractAtCellInterface(
           mb.hit.px, mb.hit.py, dx, dy, mb.nx, mb.ny, ctx.mediumDistribution,
@@ -215,6 +203,7 @@ function traceSingleRay(ctx, origin, angleDeg, bandId, energy, shooterIdx, optio
           lastGy = -1;
           skipOpticId = null;
           skipClassicMirrorKey = null;
+          remaining = null;
           bounces++;
           continue;
         }
@@ -223,8 +212,7 @@ function traceSingleRay(ctx, origin, angleDeg, bandId, energy, shooterIdx, optio
 
     if (bandId !== 'gamma') {
       const cm = findNearestMirrorHit(x, y, dx, dy, ctx.cells, skipClassicMirrorKey, bandId, MIRROR_EPS);
-      if (cm && bounces < MAX_BOUNCES
-          && !wallBlocksBefore(ctx, x, y, dx, dy, cm.hit.t, gs, options.shootOriginKey, bandId)) {
+      if (cm && bounces < MAX_BOUNCES && cm.hit.t < remaining) {
         pushPoint(cm.hit.px, cm.hit.py);
         if (cm.absorb) break;
         const r = reflectAtMirror(dx, dy, cm.el);
@@ -233,13 +221,14 @@ function traceSingleRay(ctx, origin, angleDeg, bandId, energy, shooterIdx, optio
         ({ x, y } = nudgeOffGridLine(cm.hit.px + dx * MIRROR_EPS, cm.hit.py + dy * MIRROR_EPS, dx, dy));
         skipClassicMirrorKey = cm.key;
         skipOpticId = null;
+        remaining = null;
         bounces++;
         continue;
       }
     }
 
-    const nx = x + dx * STEP;
-    const ny = y + dy * STEP;
+    const nx = x + dx * stepLength;
+    const ny = y + dy * stepLength;
     const segLen = Math.hypot(nx - x, ny - y);
     let bestOptic = null;
 
@@ -283,6 +272,7 @@ function traceSingleRay(ctx, origin, angleDeg, bandId, energy, shooterIdx, optio
       x = hit.px + dx * MIRROR_EPS;
       y = hit.py + dy * MIRROR_EPS;
       skipOpticId = el.id;
+      remaining = null;
       bounces++;
       continue;
     }
@@ -308,6 +298,8 @@ function traceSingleRay(ctx, origin, angleDeg, bandId, energy, shooterIdx, optio
       }, options);
       if (stop) break;
     }
+    remaining -= stepLength;
+    if (remaining <= 0) break;
   }
 
   pushPoint(x, y);
@@ -380,7 +372,7 @@ function processSimulationCell(ctx, gx, gy, x, y, band, bandId, energy, shooterI
   }
 
   if (el.type === 'lead') {
-    if (band.gammaRule) return false;
+    pushHit({ key, type: 'lead', blocked: true, attenuation });
     return true;
   }
 

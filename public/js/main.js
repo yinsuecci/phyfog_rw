@@ -24,9 +24,29 @@ import { computeAimLine } from './aimLine.js';
 import { getRefractiveIndexAt, getRegionIndexAtCell, mediumDistributionActive } from './mediumOptics.js';
 import { Tutorial, TUTORIAL_STEPS } from './Tutorial.js';
 import { TUTORIAL_MAP } from './tutorialMap.js';
+import { CHALLENGES } from './challenges.js';
+import { drawLobbyPreview } from './lobbyPreview.js';
 
 /** 建设按钮显示顺序（太阳能板提前，避免手机横向滚动看不到） */
 const BUILD_ORDER = ['wall', 'mirror', 'lens', 'solar', 'attack_tower', 'lead', 'fog_tower'];
+const BAND_KEYS = 'qwerty';
+const BAND_HELP = {
+  radio: '命中友军传递视野、消息或能量',
+  infrared: '沿光路侦察 12 秒，敌方迷雾内 3 秒',
+  visible: '能量决定伤害，命中中立进攻塔可占领',
+  ultraviolet: '基础伤害 30，反射或聚焦需镀膜',
+  gamma: '锁定方向蓄力 2 秒，穿普通墙，铅板可挡',
+  sound: '主塔发射，击碎首个镜片，遇墙或铅板停止',
+};
+const BUILD_HELP = {
+  wall: '投入能量即耐久。除 γ 射线外可阻挡光线。',
+  mirror: '用圆盘调整镜面朝向，镀膜后可反射紫外光。',
+  lens: '焦点伤害翻倍。使用滑条设置焦距。',
+  attack_tower: '耐久等于投入的一半，部署完成后提供视野。',
+  solar: '每 10 秒产出 2 J，后续建造成本递增。',
+  lead: '所有光线在此终止，包括 γ 射线。最多 3 块。',
+  fog_tower: '遮蔽敌方视野并阻止建设，移除后 10 秒可重建。',
+};
 
 
 
@@ -41,6 +61,7 @@ const SESSION_KEY = 'phyfog_session';
 
 
 const net = new Network();
+const compactTools = window.matchMedia('(max-width: 768px), (max-height: 500px), (hover: none) and (pointer: coarse)');
 const gameSync = new GameSync();
 
 let game = null;
@@ -72,6 +93,7 @@ let beamAimDial = null;
 let mirrorBuildDial = null;
 
 let tutorialActive = false;
+let challenge = null;
 let tutorial = null;
 let lastFrameTime = 0;
 
@@ -84,6 +106,7 @@ let radioEnergyAmount = 5;
 let selectedTeamId = null;
 let lastRadioPingAt = -1;
 let lastRadioSentAt = -1;
+let radarTimer;
 let joinRoomFetchTimer = null;
 let lobbyTeams = [];
 let lobbySlots = [];
@@ -101,6 +124,11 @@ let statusBarDirty = true;
 
 let rejoinAttempted = false;
 let matchSearching = false;
+let isRanked = false;
+let rivalReconnectAt = 0;
+let lastHudSecond = -1;
+let lastFogWait = -1;
+let lastChargeNotice = '';
 
 /** 大厅席位在线状态 { playerIndex, nickname, disconnected } */
 let roomPlayerStatus = [];
@@ -148,7 +176,11 @@ function syncNicknameFromAuth() {
 
 function refreshAuthUI() {
   const loggedIn = Auth.isLoggedIn();
-  $('#authLoggedOut')?.classList.toggle('hidden', loggedIn);
+  $('#authToggle').classList.toggle('hidden', loggedIn);
+  if (loggedIn) {
+    $('#authToggle').setAttribute('aria-expanded', 'false');
+    $('#authLoggedOut').classList.add('hidden');
+  }
   $('#authLoggedIn')?.classList.toggle('hidden', !loggedIn);
   $('#btnQuickMatch')?.classList.toggle('hidden', !loggedIn);
   if (loggedIn) {
@@ -164,16 +196,23 @@ function refreshAuthUI() {
 }
 
 function updateMatchUI() {
+  for (const id of ['btnCreate', 'btnJoin', 'btnDoCreate', 'btnDoJoin', 'btnTutorial', 'btnChallenges']) {
+    $('#' + id).disabled = matchSearching || rejoinAttempted;
+  }
   const btn = $('#btnQuickMatch');
   const status = $('#matchStatus');
   if (!btn || !status) return;
+  btn.disabled = rejoinAttempted;
   if (!Auth.isLoggedIn()) {
     btn.classList.add('hidden');
     status.classList.add('hidden');
     return;
   }
   btn.classList.remove('hidden');
-  if (matchSearching) {
+  if (rejoinAttempted) {
+    status.textContent = '正在恢复对局…';
+    status.classList.remove('hidden');
+  } else if (matchSearching) {
     btn.textContent = '取消匹配';
     btn.classList.add('is-searching');
     status.textContent = '正在寻找对手…';
@@ -213,6 +252,7 @@ function saveSession() {
     isHost: !!net.isHost,
 
     inGame: !!game,
+    isRanked,
 
   }));
 
@@ -336,7 +376,9 @@ function onSocketConnected() {
 }
 
 function onSocketDisconnected() {
+  matchSearching = false;
   rejoinAttempted = false;
+  updateMatchUI();
   net.roomJoined = false;
   if (!connectionPendingSince) connectionPendingSince = Date.now();
   $('#connStatus').textContent = '连接中…';
@@ -375,8 +417,9 @@ function updateLobbyControls() {
   $('#btnStartGame').style.display = canStart ? 'block' : 'none';
   const returnBtn = $('#btnReturnLobby');
   if (returnBtn) {
-    returnBtn.style.display = inGame && (net.isHost || game?.winner != null) ? '' : 'none';
+    returnBtn.style.display = inGame && !isRanked && (net.isHost || game?.winner != null) ? '' : 'none';
   }
+  $('#btnPause').classList.toggle('hidden', isRanked || tutorialActive);
   $('#btnSurrender')?.classList.toggle('hidden', !inGame || !game?.isClassic?.() || localIsObserver || game?.winner != null);
   $('#btnReady')?.classList.toggle('hidden', !lobbyHasMap && !inGame);
   $('#btnDissolveRoom')?.classList.toggle('hidden', inGame || !net.isHost);
@@ -384,6 +427,8 @@ function updateLobbyControls() {
   updateLobbyMapUI();
 }
 
+let previewMap;
+let previewSlots;
 function updateLobbyMapUI() {
   const status = $('#lobbyMapStatus');
   const loadLabel = $('#lobbyMapLoadLabel');
@@ -400,8 +445,27 @@ function updateLobbyMapUI() {
   }
 
   loadLabel?.classList.toggle('hidden', !net.isHost || !!game);
+  $('#loadArena').classList.toggle('hidden', !net.isHost || !!game);
   if (fileName && !net.isHost) fileName.textContent = '';
+  if (game) return;
+  const md = net.isHost && lobbyHasMap ? mapData : null;
+  const slots = lobbyHasMap ? lobbySlots : null;
+  const slotCount = slots?.length || 0;
+  const signature = slots?.map(s => [s.index, s.teamId, s.taken].join(':')).join('|') ?? '';
+  if (previewMap !== md || previewSlots !== signature) {
+    drawLobbyPreview($('#lobbyPreview'), md, slots);
+    previewMap = md;
+    previewSlots = signature;
+  }
+  const size = md?.settings?.gridSize;
+  $('#chartScale').textContent = size ? `${size} × ${size}  /  战场预览`
+    : slotCount ? `${slotCount} 席  /  席位示意` : '等待载入地图';
 }
+
+window.addEventListener('phyfog:theme', () => {
+  previewSlots = undefined;
+  if ($('#lobbyScreen').classList.contains('active')) updateLobbyMapUI();
+});
 
 function setSyncOverlay(show, text) {
   const el = $('#syncOverlay');
@@ -413,29 +477,36 @@ function setSyncOverlay(show, text) {
 
 
 
-async function tryAutoRejoin() {
-
-  if (rejoinAttempted) return;
-
-  const saved = loadSession();
-
+async function tryAutoRejoin(saved = loadSession()) {
+  if (rejoinAttempted || net.roomJoined || tutorialActive) return;
   if (!saved?.roomCode || !saved?.nickname) return;
-
   rejoinAttempted = true;
-
+  updateMatchUI();
   try {
     await net.waitForConnect();
   } catch {
     rejoinAttempted = false;
+    updateMatchUI();
     return;
   }
-
-  const res = await net.rejoinRoom(saved.roomCode, saved.nickname, saved.playerIndex);
-
+  const socketId = net.socket.id;
+  const deadline = Date.now() + 45000;
+  let res;
+  while (rejoinAttempted && net.socket?.id === socketId) {
+    res = await net.rejoinRoom(saved.roomCode, saved.nickname, saved.playerIndex);
+    if (!res?.retryable || Date.now() >= deadline) break;
+    // A reconnect can beat the previous socket's disconnect event.
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  if (!rejoinAttempted || net.socket?.id !== socketId) return;
+  rejoinAttempted = false;
+  updateMatchUI();
   if (!res?.ok) {
-
-    rejoinAttempted = false;
-
+    if (saved.isRanked || isRanked || saved.inGame) {
+      leaveFinishedRoom();
+      refreshAuthFromServer();
+      toast(res?.error || '对局已结束');
+    } else clearSession();
     return;
 
   }
@@ -538,14 +609,14 @@ function syncAllAimPreviews() {
     renderer?.setBeamAimPreview(null);
     return;
   }
-  if (buildMode === 'mirror' && game.isClassic?.()) {
+  if (!challenge && buildMode === 'mirror' && game.isClassic?.()) {
     renderer.setClassicAimPreview(null);
     renderer.setSimCenterAimPreview(null);
     renderer.setBeamAimPreview(null);
     return;
   }
   const p = game.players[localPlayerIdx];
-  if (!p?.alive || !showAimPreview) {
+  if (!p?.alive || !(challenge ? renderer.showAimPreview : showAimPreview)) {
     renderer.setClassicAimPreview(null);
     renderer.setSimCenterAimPreview(null);
     renderer.setBeamAimPreview(null);
@@ -771,13 +842,14 @@ function updateUnitActionPanel() {
     const owner = beacon?.owner != null ? game.players[beacon.owner] : null;
     let html = `<strong>${label}</strong> (${selectedBuilding.x}, ${selectedBuilding.y})<br>`;
     if (owner) {
-      html += `占领：<strong>P${beacon.owner + 1}</strong> ${owner.nickname || ''}<br>`;
+      html += `占领：<strong>P${beacon.owner + 1}</strong> <span></span><br>`;
       html += `充能 ${formatStat(beacon.charge ?? 0)}J`;
     } else {
       html += '未激活';
     }
     html += `<br>信标视野半径 <strong>${CLASSIC_RULES.BEACON_VISION_RADIUS}</strong> 格`;
     text.innerHTML = html;
+    if (owner) text.querySelector('span').textContent = owner.nickname || '';
     sellBtn?.classList.add('hidden');
     repairBtn?.classList.add('hidden');
     return;
@@ -950,7 +1022,14 @@ function showRadioSent(contact) {
   pulseRadioRadar(text, true);
 }
 
+function hideRadioRadar() {
+  clearTimeout(radarTimer);
+  for (const el of $$('.radio-radar')) el.classList.add('hidden');
+}
+
 function pulseRadioRadar(text, sent) {
+  clearTimeout(radarTimer);
+  radarTimer = setTimeout(hideRadioRadar, 8000);
   [$('#radioRadar'), $('#mobileRadioRadar')].forEach((el) => {
     if (!el) return;
     el.classList.remove('hidden');
@@ -1003,19 +1082,22 @@ function selectTutorialBand(bandId) {
 
 function applyTutorialStepChange(step) {
   if (!step) return;
-  if (step.selectBand) selectTutorialBand(step.selectBand);
-  if (step.advance === 'visibleEnergy') {
-    step.highlight = window.matchMedia('(max-width: 768px)').matches
-      ? '#mobileVisibleBar'
-      : '#visibleSlider';
+  setToolPanel(step.advance === 'build' ? 'build' : 'bands');
+  const player = game.players[0];
+  player.fireCooldownUntil = 0;
+  if (Number.isFinite(step.aimAngle)) {
+    game.switchTower(0, 'main');
+    setLocalAimAbsolute(step.aimAngle, true);
+    aimDial?.syncFromGame();
   }
+  if (step.selectBand) selectTutorialBand(step.selectBand);
   if (step.advance === 'beacon') {
     setVisibleEnergy(Math.max(visibleEnergy, 8));
   }
   if (step.advance === 'build' && step.buildType) {
     buildMode = step.buildType;
     $$('.build-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.textContent === BUILD_COSTS[step.buildType]?.label);
+      btn.classList.toggle('active', btn.dataset.buildId === step.buildType);
     });
     $('#buildEnergyPanel')?.classList.toggle('hidden', !BUILD_COSTS[step.buildType]?.hpFromEnergy
       && !BUILD_COSTS[step.buildType]?.hpFromHalfEnergy);
@@ -1028,44 +1110,47 @@ function applyTutorialStepChange(step) {
     $('#lensBuildPanel')?.classList.add('hidden');
     updateDialForBuildMode();
   }
+  $('#buildHelp').textContent = BUILD_HELP[buildMode] || '';
 }
 
-function revealTutorialVision() {
-  const p = game?.players[localPlayerIdx];
-  if (!p?.visionGrid || !game) return;
-  for (let y = 0; y < game.gridSize; y++) {
-    for (let x = 0; x < game.gridSize; x++) {
-      p.visionGrid.set(x, y, true);
-    }
-  }
-}
-
-function startTutorial() {
+function startTutorial(index = -1) {
   if (tutorialActive) return;
+  if (matchSearching) return toast('请先取消匹配再进入教程');
   if (animId) {
     cancelAnimationFrame(animId);
     animId = null;
   }
 
   tutorialActive = true;
+  isRanked = false;
+  localIsObserver = false;
+  selectedBuilding = null;
+  roomPlayerStatus = [];
+  const level = CHALLENGES[index];
+  challenge = level ? { level, index, placements: [], shots: 0, hint: 0 } : null;
+  $('#gameScreen').classList.toggle('is-challenge', !!challenge);
+  mapData = level?.map || TUTORIAL_MAP;
+  $('#challengePanel').classList.toggle('hidden', !challenge);
+  $('#btnSurrender').classList.add('hidden');
+  $('#hostControls').style.display = 'flex';
   buildMode = null;
   relocateMode = false;
   selectedBand = 'visible';
-  visibleEnergy = 5;
+  visibleEnergy = level?.energy ?? 5;
   gameSync.reset();
   setSyncOverlay(false);
 
-  game = new GameLogic(TUTORIAL_MAP, null);
+  game = new GameLogic(mapData, null);
   game.setNicknames([
-    { nickname: 'P1·你', playerIndex: 0 },
-    { nickname: 'P2·友军', playerIndex: 1 },
-    { nickname: 'P3·敌军', playerIndex: 2 },
+    { nickname: '你', playerIndex: 0 },
+    { nickname: level ? '靶塔' : '友军', playerIndex: 1 },
+    { nickname: '敌军', playerIndex: 2 },
   ]);
   localPlayerIdx = 0;
-  revealTutorialVision();
+  $('#physicsModeBadge').classList.add('hidden');
 
   renderer?.destroy();
-  renderer = new MapRenderer($('#gameCanvas'), $('#canvasWrap'));
+  renderer = new MapRenderer($('#gameCanvas'), $('#canvasWrap'), { fitBoard: !!level });
 
   buildBandUI();
   buildBuildUI();
@@ -1075,16 +1160,21 @@ function startTutorial() {
   showScreen('gameScreen');
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      if (renderer && game) renderer.resize(game.gridSize, game.cellSize);
+      if (!renderer || !game || !tutorialActive) return;
+      renderer.resize(game.gridSize, game.cellSize);
+      if (challenge) {
+        const center = (game.gridSize - 1) / 2;
+        renderer.panToCell(center, center, game, 0);
+      } else renderer.panToCell(8, 10, game, 0);
     });
   });
 
-  $('#gameRoomCode').textContent = '教程';
+  $('#gameRoomCode').textContent = level ? '单人挑战' : '教程';
   $('#btnPause')?.classList.add('hidden');
   const returnBtn = $('#btnReturnLobby');
   if (returnBtn) {
     returnBtn.style.display = '';
-    returnBtn.textContent = '退出教程';
+    returnBtn.textContent = level ? '退出挑战' : '退出教程';
   }
 
   towerListDirty = true;
@@ -1099,6 +1189,22 @@ function startTutorial() {
   updateDialForBuildMode();
   aimDial?.syncFromGame();
 
+  if (challenge) {
+    setToolPanel('build');
+    const number = String(index + 1).padStart(2, '0');
+    $('#challengeNumber').textContent = `${number}　${level.title}`;
+    $('#challengeStage').textContent = `${number} / ${String(CHALLENGES.length).padStart(2, '0')}`;
+    $('#challengeTitle').textContent = level.title;
+    $('#challengeGoal').textContent = level.objective;
+    $('#challengeNext').classList.add('hidden');
+    $('#challengeHint').textContent = '提示';
+    $('#challengeHint').disabled = false;
+    arrangeChallengeActions();
+    initChallengeOptics();
+    updateChallengeReadout();
+    $('#buildButtons button').click();
+    return;
+  }
   if (!tutorial) {
     tutorial = new Tutorial({
       steps: TUTORIAL_STEPS,
@@ -1127,8 +1233,124 @@ function exitTutorial() {
   showScreen('entryScreen');
 }
 
+const wideBench = window.matchMedia('(min-width: 921px) and (min-height: 720px)');
+function arrangeChallengeActions() {
+  const atBottom = challenge && wideBench.matches && document.documentElement.dataset.theme !== 'lab';
+  const parent = atBottom ? $('.game-sidebar') : $('#challengePanel');
+  const actions = $('.challenge-actions');
+  if (actions.parentElement !== parent) parent.append(actions);
+}
+wideBench.addEventListener('change', arrangeChallengeActions);
+window.addEventListener('phyfog:theme', arrangeChallengeActions);
+
+function syncDiagramOptions() {
+  if (!challenge) return;
+  renderer.showNormals = $('#challengeNormals').checked;
+  renderer.showAimPreview = $('#challengePreview').checked;
+}
+
+function setOpticValue(value) {
+  if (!challenge) return;
+  const slider = $('#opticSlider');
+  slider.value = value;
+  $('#opticValue').value = slider.value;
+  if (challenge.level.allowedBuilds[0] === 'mirror') {
+    mirrorBuildAngle = slider.valueAsNumber;
+  } else {
+    lensBuildFocal = slider.valueAsNumber;
+    $('#lensBuildFocal').value = slider.value;
+    $('#lensBuildFocalVal').textContent = slider.value;
+  }
+}
+
+function initChallengeOptics() {
+  const { level, index } = challenge;
+  const lens = level.allowedBuilds[0] === 'lens';
+  const stops = lens ? [2, 4, 6, 8, 10] : [0, 45, 90, 135, 180];
+  $('#opticLabel').textContent = lens ? '焦距' : '法线角度';
+  $('#challengeLaw').textContent = lens ? '平行光会聚于焦点' : '入射角 = 反射角';
+  $('#opticUnit').textContent = lens ? ' 格' : '°';
+  $('#normalOption').classList.toggle('hidden', lens);
+  $('#diagramCaption').textContent = `图 ${index + 1}　${lens ? '凸透镜聚焦' : '平面镜反射'}`;
+  for (const input of [$('#opticValue'), $('#opticSlider')]) {
+    input.min = stops[0];
+    input.max = stops.at(-1);
+  }
+  $('#opticStops').replaceChildren(...stops.map(stop => {
+    const button = document.createElement('button');
+    button.textContent = lens ? String(stop) : stop + '°';
+    button.addEventListener('click', () => setOpticValue(stop));
+    return button;
+  }));
+  setOpticValue(lens ? 5 : 45);
+  syncDiagramOptions();
+}
+
+function updateChallengeReadout(selected = challenge.placements.length - 1) {
+  const { level, placements, shots } = challenge;
+  const remaining = level.maxBuilds - placements.length;
+  const locked = remaining === 0 || shots > 0;
+  const lens = level.allowedBuilds[0] === 'lens';
+  const placed = locked && placements[selected];
+  const index = placed ? selected : placements.length;
+  const ordinal = document.createElement('sub');
+  ordinal.textContent = index + 1;
+  $('#opticName').replaceChildren(lens ? '凸透镜 L' : '平面镜 M', ordinal);
+  $('#opticPosition').textContent = placed ? `(${placed.x}, ${placed.y})` : shots ? '未放置' : '点选网格放置';
+  if (placed) {
+    renderer.selectOpticsAt(game, 0, placed.x, placed.y);
+    setOpticValue(lens ? placed.lensFocal : placed.mirrorAngle);
+  }
+  for (const control of $$('.instrument input, .instrument button')) control.disabled = locked;
+  $('#challengeEnergy').textContent = `${roundStat(game.players[0].energy)} J`;
+  $('#challengeBuilds').textContent = `${remaining} / ${level.maxBuilds}`;
+  $('#challengeShots').textContent = `${level.maxShots - shots} / ${level.maxShots}`;
+}
+
+function challengeAction(action) {
+  const { level, index } = challenge;
+  if (challenge.shots >= level.maxShots) return { ok: false, error: '本次已发射，请重试' };
+  if (action.type === 'build') {
+    if (!level.allowedBuilds.includes(action.buildType) || challenge.placements.length >= level.maxBuilds) {
+      return { ok: false, error: '镜片已用完，可以发射或重试' };
+    }
+    const result = game.handleAction(0, action);
+    if (result.ok) {
+      challenge.placements.push(action);
+      updateChallengeReadout();
+      if (challenge.placements.length === level.maxBuilds) {
+        setToolPanel('bands');
+        $$('.build-btn').forEach(btn => { btn.disabled = true; });
+        $('#buildHelp').textContent = '镜片已就位 · 按空格或点击发射';
+      }
+    }
+    return result;
+  }
+  if (action.type !== 'shoot') return { ok: false, error: '此关光源固定向右' };
+  const result = game.handleAction(0, { type: 'shoot', bandId: level.band, bandEnergy: level.energy, aimAngle: 0 });
+  if (result.ok) {
+    challenge.shots++;
+    updateChallengeReadout();
+    const passed = game.winner === 0;
+    setToolPanel('bands');
+    $$('.build-btn').forEach(btn => { btn.disabled = true; });
+    $('#buildHelp').textContent = passed ? '已完成本关目标' : '点击重试，重新布置镜片';
+    $('#challengeHint').disabled = true;
+    $('#challengeGoal').textContent = passed
+      ? `命中靶塔！用 ${challenge.placements.length} 枚镜片完成了「${level.title}」。`
+      : '未能一击摧毁靶塔。查看提示后可以重试。';
+    $('#challengeNext').textContent = index === CHALLENGES.length - 1 ? '完成挑战' : '下一关';
+    $('#challengeNext').classList.toggle('hidden', !passed);
+    statusBarDirty = true;
+  }
+  return result;
+}
+
 function applyTutorialAction(action) {
   if (!game) return { ok: false };
+  if (challenge) return challengeAction(action);
+  const error = tutorial?.actionError(action);
+  if (error) return { ok: false, error };
   if (action.type === 'rotate') {
     game.rotate(localPlayerIdx, action.delta);
     aimDial?.syncFromGame();
@@ -1143,7 +1365,9 @@ function applyTutorialAction(action) {
   if (res?.ok) {
     if (res.radioSent?.fromIdx === localPlayerIdx) showRadioSent(res.radioSent);
     if (res.radioContact?.recipientIdx === localPlayerIdx) showRadioRadar(res.radioContact);
-    tutorial?.onGameAction(action, getTutorialCtx());
+    tutorial?.onGameAction(action, getTutorialCtx(), res);
+    if (action.type === 'switchTower') onTowerSwitched();
+    statusBarDirty = true;
   }
   return res;
 }
@@ -1162,30 +1386,58 @@ function showScreen(id) {
 
 // ── Lobby ──
 
-$('#btnCreate').addEventListener('click', () => {
-
-  const panel = $('#createPanel');
-  panel.classList.toggle('hidden');
-
-  $('#joinPanel').classList.add('hidden');
-
-});
-
-
-
-$('#btnJoin').addEventListener('click', () => {
-
-  const panel = $('#joinPanel');
-  const willOpen = panel.classList.contains('hidden');
-  panel.classList.toggle('hidden');
-
-  $('#createPanel').classList.add('hidden');
-
-  if (willOpen) refreshJoinTeamPick();
-
-});
+const entryPanels = ['btnCreate', 'btnJoin', 'authToggle'];
+for (const id of entryPanels) {
+  const button = document.getElementById(id);
+  button.addEventListener('click', () => {
+    const open = button.getAttribute('aria-expanded') !== 'true';
+    for (const item of entryPanels) {
+      const trigger = document.getElementById(item);
+      const panel = document.getElementById(trigger.getAttribute('aria-controls'));
+      const active = open && item === id;
+      trigger.setAttribute('aria-expanded', String(active));
+      panel.classList.toggle('hidden', !active);
+      if (active) {
+        panel.querySelector('input')?.focus({ preventScroll: true });
+        panel.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    if (open && id === 'btnJoin') refreshJoinTeamPick();
+  });
+}
 
 bindTap($('#btnTutorial'), () => startTutorial());
+bindTap($('#btnChallenges'), () => startTutorial(0));
+bindTap($('#challengeExit'), exitTutorial);
+bindTap($('#diagramEnlarge'), () => renderer?.setUserZoom(0.25));
+bindTap($('#diagramReduce'), () => renderer?.setUserZoom(-0.25));
+bindTap($('#diagramReset'), () => {
+  if (!challenge) return;
+  renderer.fitToBoard();
+  const center = (game.gridSize - 1) / 2;
+  renderer.panToCell(center, center, game, 0);
+});
+$('#challengeNormals').addEventListener('change', syncDiagramOptions);
+$('#challengePreview').addEventListener('change', syncDiagramOptions);
+$('#opticSlider').addEventListener('input', e => setOpticValue(e.target.value));
+$('#opticValue').addEventListener('change', e => setOpticValue(e.target.value || $('#opticSlider').value));
+bindTap($('#challengeRetry'), () => {
+  const { index } = challenge;
+  stopGameLoop();
+  startTutorial(index);
+});
+bindTap($('#challengeNext'), () => {
+  const next = challenge.index + 1;
+  if (next === CHALLENGES.length) return exitTutorial();
+  stopGameLoop();
+  startTutorial(next);
+});
+bindTap($('#challengeHint'), () => {
+  const { level } = challenge;
+  challenge.hint = (challenge.hint + 1) % 3;
+  $('#challengeGoal').textContent = [level.objective, level.hint, level.solution][challenge.hint];
+  $('#challengeHint').textContent = ['提示', '解法', '目标'][challenge.hint];
+});
 
 $('#authTabLogin')?.addEventListener('click', () => {
   $('#authTabLogin')?.classList.add('active');
@@ -1253,6 +1505,10 @@ $('#btnQuickMatch')?.addEventListener('click', async () => {
   }
   const res = await net.enqueueMatch();
   if (!res.ok) return toast(res.error || '无法加入匹配', true);
+  if (res.resume) {
+    return tryAutoRejoin({ ...res, nickname: Auth.getUser()?.username, isRanked: true });
+  }
+  if (net.roomJoined) return;
   matchSearching = true;
   updateMatchUI();
 });
@@ -1264,16 +1520,13 @@ $('#roomCodeInput')?.addEventListener('input', () => {
 
 
 
-async function parseMapFile(file) {
-  const text = await file.text();
-  return normalizeMapData(JSON.parse(text));
-}
-
-$('#lobbyMapFile')?.addEventListener('change', async (e) => {
-  const file = e.target.files?.[0];
-  if (!file || !net.isHost) return;
+async function loadLobbyMap(file) {
+  if (!net.isHost || game) return;
+  $('#loadArena').disabled = true;
   try {
-    const md = await parseMapFile(file);
+    const source = file || await fetch(`${getServerUrl()}/maps/rankedMap.json`);
+    if (!file && !source.ok) throw new Error('内置地图暂不可用');
+    const md = normalizeMapData(JSON.parse(await source.text()));
     const res = await net.loadMap(md);
     if (!res?.ok) {
       toast(res?.error || '载入失败', true);
@@ -1281,17 +1534,23 @@ $('#lobbyMapFile')?.addEventListener('change', async (e) => {
     }
     mapData = md;
     lobbyHasMap = true;
-    lobbyMapName = res.mapName || md.meta?.name || file.name;
-    $('#lobbyMapFileName').textContent = file.name;
+    lobbyMapName = res.mapName || md.meta?.name || file?.name;
+    $('#lobbyMapFileName').textContent = file?.name || '双人地图 · 中立太阳能板与进攻塔';
     const modeLabel = md.physicsMode === 'simulation' ? '仿真光学版' : '经典模式';
     toast(`地图已载入 · ${modeLabel}`);
     updateLobbyMapUI();
     updateLobbyControls();
   } catch (err) {
-    toast('地图 JSON 无效：' + (err.message || '解析失败'), true);
+    toast(file ? '地图 JSON 无效：' + (err.message || '解析失败') : '载入内置地图失败', true);
   } finally {
-    e.target.value = '';
+    $('#loadArena').disabled = false;
+    $('#lobbyMapFile').value = '';
   }
+}
+
+$('#loadArena').addEventListener('click', () => loadLobbyMap());
+$('#lobbyMapFile').addEventListener('change', (e) => {
+  if (e.target.files?.length) loadLobbyMap(e.target.files[0]);
 });
 
 
@@ -1408,6 +1667,9 @@ function syncRoomPlayerStatus(players) {
 }
 
 net.on('lobby:update', (data) => {
+  isRanked = !!data.isRanked;
+  const rival = data.players.find(p => p.disconnected && p.reconnectUntil);
+  rivalReconnectAt = isRanked && rival ? Date.now() + rival.reconnectUntil - data.serverTime : 0;
 
   net._socketToIndex = {};
   lobbyTeams = data.teams || lobbyTeams;
@@ -1455,7 +1717,12 @@ net.on('lobby:update', (data) => {
 
     const main = document.createElement('div');
     main.className = 'player-list-main';
-    main.innerHTML = `<span>${p.nickname}${roleLabel}${teamTag}${p.isHost ? ' 👑' : ''}</span><span class="${cls}">${tag}</span>`;
+    const name = document.createElement('span');
+    name.textContent = `${p.nickname}${roleLabel}${teamTag}${p.isHost ? ' · 房主' : ''}`;
+    const badge = document.createElement('span');
+    badge.className = cls;
+    badge.textContent = tag;
+    main.append(name, badge);
     li.appendChild(main);
 
     if (net.isHost && !game && p.id && p.id !== net.id && !p.disconnected) {
@@ -1512,8 +1779,11 @@ function applyServerState(state) {
   setSyncOverlay(false);
   $('#pauseOverlay').classList.toggle('hidden', !game.paused);
   checkRadioPingFromState();
-  towerListDirty = true;
-  statusBarDirty = true;
+  if (state.kind !== 'clock') {
+    towerListDirty = true;
+    statusBarDirty = true;
+    updateBuildCostHints();
+  }
 }
 
 function onTowerSwitched() {
@@ -1537,6 +1807,7 @@ function uploadLocalRotation() {
 }
 
 net.on('game:start', (data) => {
+  isRanked = !!data.isRanked;
 
   data.players.forEach(p => {
 
@@ -1561,6 +1832,7 @@ net.on('game:start', (data) => {
 });
 
 net.on('match:found', (data) => {
+  isRanked = true;
   matchSearching = false;
   updateMatchUI();
   net.roomCode = data.roomCode;
@@ -1581,12 +1853,14 @@ net.on('match:result', (data) => {
   }
   const sign = (data.ratingDelta ?? 0) >= 0 ? '+' : '';
   const coinPart = data.coinsDelta ? `，金币 +${data.coinsDelta}` : '';
-  toast(`排位${data.win ? '胜利' : '失败'}：段位 ${sign}${data.ratingDelta}${coinPart}`);
+  const reason = data.reason === 'timeout' ? '重连超时 · ' : data.reason === 'leave' ? '主动离场 · ' : '';
+  toast(`${reason}排位${data.win ? '胜利' : '失败'}：段位 ${sign}${data.ratingDelta}${coinPart}`);
 });
 
 
 
 net.on('game:rejoin', (data) => {
+  isRanked = !!data.isRanked;
 
   data.players.forEach(p => {
 
@@ -1680,24 +1954,34 @@ net.on('game:return-lobby', () => {
   toast('已返回大厅，可选择席位开始下一局');
 });
 
-net.on('room:kicked', (d) => {
+function leaveFinishedRoom() {
+  clearSession();
+  mapData = previewMap = null;
+  lobbyHasMap = false;
+  previewSlots = undefined;
+  isRanked = false;
+  rivalReconnectAt = 0;
+  rejoinAttempted = false;
+  updateMatchUI();
   net.roomJoined = false;
   net.roomCode = null;
   net.isHost = false;
-  game = null;
+  net.playerIndex = null;
   stopGameLoop();
+  $('#winOverlay').classList.add('hidden');
+  $('#pauseOverlay').classList.add('hidden');
+  setSyncOverlay(false);
   showScreen('entryScreen');
+}
+
+net.on('room:kicked', (d) => {
+  leaveFinishedRoom();
   toast(d?.message || '你已被移出房间', true);
 });
 
 net.on('room:dissolved', (d) => {
-  net.roomJoined = false;
-  net.roomCode = null;
-  net.isHost = false;
-  game = null;
-  stopGameLoop();
-  showScreen('entryScreen');
-  toast(d?.message || '房间已解散', true);
+  leaveFinishedRoom();
+  toast(d?.message || '房间已解散', !d?.isRanked);
 });
 
 
@@ -1709,6 +1993,11 @@ net.on('player:disconnected', (d) => toast(d.message, true));
 // ── Game start ──
 
 function startGame(md, lobbyPlayers) {
+  selectedBand = 'visible';
+  buildMode = null;
+  selectedBuilding = null;
+  setToolPanel('bands');
+  mapData = md;
 
   game = new GameLogic(md, net);
 
@@ -1773,7 +2062,12 @@ function startGameLoop() {
       const frameDt = Math.min(0.05, lastFrameTime ? (now - lastFrameTime) / 1000 : 1 / 60);
 
       if (tutorialActive) {
-        game.tick(frameDt);
+        if (!challenge?.shots && game.tick(frameDt)) {
+          statusBarDirty = towerListDirty = true;
+          if (game.players[0].lastFireCdSec === CLASSIC_RULES.GAMMA_FIRE_COOLDOWN) {
+            game.players[0].fireCooldownUntil = Math.min(game.players[0].fireCooldownUntil, game.gameTime + 1);
+          }
+        }
         tutorial?.tick(getTutorialCtx());
       } else {
         if (gameSync.isStale(10000)) {
@@ -1829,6 +2123,20 @@ function startGameLoop() {
 
 
 function stopGameLoop() {
+  hideRadioRadar();
+  lastRadioPingAt = lastRadioSentAt = -1;
+  $('#radioMsg').value = '';
+  $('#radioEnergyAmt').value = $('#radioEnergyAmt').defaultValue;
+  syncRadioMode('message');
+  syncRadioInputs();
+  challenge = null;
+  arrangeChallengeActions();
+  $('#gameScreen').classList.remove('is-challenge');
+  $('#challengePanel').classList.add('hidden');
+  lastHudSecond = lastFogWait = -1;
+  lastChargeNotice = '';
+  $('#matchNotice').classList.add('hidden');
+  document.body.classList.remove('physics-simulation');
 
   if (animId) cancelAnimationFrame(animId);
 
@@ -1864,15 +2172,51 @@ function updateHUD() {
 
   if (!p) return;
 
-  $('#hudEnergy').textContent = formatStat(p.energy) + ' J';
-
-  $('#hudTime').textContent = formatTime(getDisplayGameTime());
+  const t = getDisplayGameTime();
+  const low = !challenge && game.winner == null && game.isClassic() && p.energy < CLASSIC_RULES.RESERVE_CAP && p.alive;
+  setLabel($('#hudEnergy'), formatStat(p.energy) + (low ? ' J ↑' : ' J'));
+  if (lastHudSecond !== Math.floor(t)) {
+    lastHudSecond = Math.floor(t);
+    setLabel($('#hudTime'), formatTime(t));
+    if (p.capturedTowers.length) towerListDirty = true;
+    statusBarDirty = true;
+  }
+  const fogWait = Math.max(0, Math.ceil(p.fogRebuildAt - t));
+  if (fogWait !== lastFogWait) {
+    const btn = $('[data-build-id="fog_tower"]');
+    if (btn) {
+      btn.disabled = fogWait > 0;
+      setLabel(btn.querySelector('.cost'), fogWait ? `重建 ${fogWait}s` : BUILD_COSTS.fog_tower.costHint);
+    }
+    lastFogWait = fogWait;
+  }
+  let notice = '';
+  if (rivalReconnectAt && isRanked) notice = `对手断线 · ${Math.max(0, Math.ceil((rivalReconnectAt - Date.now()) / 1000))}s 后判负`;
+  else if (p.gammaCharge) notice = 'γ 蓄力中 · 方向已锁定';
+  else if (game.players.some(enemy => enemy.gammaCharge && enemy.alive
+    && !game.isAlly(localPlayerIdx, enemy.playerIndex) && game.canSee(localPlayerIdx, enemy.towerX, enemy.towerY))) {
+    notice = '敌方 γ 蓄力 · 可放铅板或易位';
+  } else if (low) notice = '应急回充 · 每秒 0.2 J，最多 10 J';
+  if (lastChargeNotice !== notice) {
+    lastChargeNotice = notice;
+    setLabel($('#matchNotice'), notice);
+    $('#matchNotice').classList.toggle('hidden', !notice);
+  }
 
   updateFireCooldownUI();
 
 }
 
 
+
+function setLabel(el, value) {
+  if (el.textContent !== value) el.textContent = value;
+}
+
+function fireCost() {
+  return (BANDS[selectedBand].cost ?? visibleEnergy) +
+    (selectedBand === 'radio' && radioMode === 'energy' ? radioEnergyAmount : 0);
+}
 
 function updateFireCooldownUI() {
 
@@ -1891,30 +2235,40 @@ function updateFireCooldownUI() {
 
   const cdSec = p.lastFireCdSec ?? p.fireCooldownSec ?? 5;
 
-  const remaining = Math.max(0, (p.fireCooldownUntil ?? 0) - getDisplayGameTime());
+  const remaining = challenge?.shots ? 0 : Math.max(0, (p.fireCooldownUntil ?? 0) - getDisplayGameTime());
 
   const ratio = cdSec > 0 ? remaining / cdSec : 0;
 
-  const onCd = remaining > 0.02;
+  const charge = p.gammaCharge;
+  const cost = roundStat(fireCost());
+  const cd = selectedBand === 'gamma' ? CLASSIC_RULES.GAMMA_FIRE_COOLDOWN : p.fireCooldownSec;
+  const disabled = !canFireNow();
+  const label = localIsObserver || !p.alive ? '观战中'
+    : challenge?.shots ? (game.winner === 0 ? '挑战完成' : '本轮已发射')
+    : charge ? `蓄力 ${Math.max(0, charge.until - getDisplayGameTime()).toFixed(1)}s`
+    : remaining > 0 ? `冷却 ${remaining.toFixed(1)}s`
+    : p.energy < cost ? '能量不足'
+    : `发射 · ${cost}J`;
+  setLabel(btn.querySelector('.fire-btn-label'), label);
+  setLabel(touchBtn.querySelector('.fire-btn-label'), label);
+  const help = game.isSimulation() && selectedBand === 'infrared' ? '沿光路探索地图' : BAND_HELP[selectedBand];
+  setLabel($('#bandHelp'), `${help} · 全塔冷却 ${cd}s`);
 
   if (overlay) overlay.style.width = `${ratio * 100}%`;
   if (overlayTouch) overlayTouch.style.width = `${ratio * 100}%`;
 
-  if (btn) btn.disabled = onCd;
-
-  if (touchBtn) touchBtn.disabled = onCd;
+  if (btn.disabled !== disabled) btn.disabled = disabled;
+  if (touchBtn.disabled !== disabled) touchBtn.disabled = disabled;
 
 }
 
 
 
 function canFireNow() {
-
-  if (!game || game.paused) return false;
-
+  if (challenge && challenge.shots >= challenge.level.maxShots) return false;
+  if (!game || game.paused || game.winner != null || localIsObserver) return false;
   const p = game.players[localPlayerIdx];
-
-  if (!p?.alive) return false;
+  if (!p?.alive || p.gammaCharge || p.energy < roundStat(fireCost())) return false;
 
   if (selectedBand === 'gamma' || selectedBand === 'sound') {
     const p2 = game.players[localPlayerIdx];
@@ -1947,7 +2301,7 @@ function updateStatusBar() {
 
     const lobby = lobbyByIdx[i];
 
-    let onlineLabel = '空位';
+    let onlineLabel = tutorialActive ? (i === 0 ? '本机' : '训练') : '空位';
 
     let dotClass = 'offline';
 
@@ -1971,7 +2325,9 @@ function updateStatusBar() {
 
     const maxHp = p.maxHp ?? 100;
 
-    const hpRatio = Math.max(0, Math.min(1, (p.hp ?? 0) / maxHp));
+    const known = isForceSeeAll() || !p.alive || game.isAlly(localPlayerIdx, i)
+      || game.canSee(localPlayerIdx, p.towerX, p.towerY);
+    const hpRatio = known ? Math.max(0, Math.min(1, (p.hp ?? 0) / maxHp)) : 0;
 
     const hpColor = hpRatio > 0.5 ? 'var(--success)' : (hpRatio > 0.25 ? '#f59e0b' : 'var(--danger)');
 
@@ -1987,17 +2343,17 @@ function updateStatusBar() {
 
       <span class="player-status-dot ${dotClass}" title="${onlineLabel}"></span>
 
-      <span class="player-status-color" style="background:${p.color}"></span>
+      <span class="player-status-color" aria-hidden="true">${i + 1}</span>
 
       <div class="player-status-info">
 
-        <span class="player-status-name">P${i + 1} ${p.nickname || ''}</span>
+          <span class="player-status-name"></span>
 
         <span class="player-status-meta">
 
           <span>${onlineLabel}</span>
 
-          <span>${formatStat(p.hp ?? 0)}/${formatStat(maxHp)} HP</span>
+          <span>${known ? `${roundStat(p.hp ?? 0)}/${roundStat(maxHp)} HP` : '视野外'}</span>
 
         </span>
 
@@ -2011,11 +2367,15 @@ function updateStatusBar() {
 
     `;
 
+    card.querySelector('.player-status-name').textContent = `P${i + 1} ${p.nickname || ''}`;
+    card.querySelector('.player-status-color').style.color = p.color;
+    card.querySelector('.player-hp-bar').hidden = !known;
     playersBox.appendChild(card);
 
   });
 
   beaconsBox.innerHTML = '';
+  beaconsBox.closest('.top-bar-beacons').classList.toggle('hidden', !game.beacons?.length);
 
   if (!game.beacons?.length) {
 
@@ -2040,9 +2400,9 @@ function updateStatusBar() {
     chip.innerHTML = `
       <span class="beacon-dot" style="background:${dotColor}"></span>
       <span>信标${idx + 1}</span>
-      <span style="color:${owner ? owner.color : 'var(--muted)'}">${owner ? (owner.nickname || ownerLabel) : '中立'}</span>
+      <span style="color:${dotColor}"></span>
     `;
-
+    chip.lastElementChild.textContent = owner?.nickname || ownerLabel;
     beaconsBox.appendChild(chip);
 
   });
@@ -2064,11 +2424,13 @@ function formatTime(t) {
 
 
 function showWinOverlay() {
+  if (!$('#winOverlay').classList.contains('hidden')) return;
 
   const w = game.players[game.winner];
 
   $('#winText').textContent = w ? `${w.nickname} 获胜！` : '游戏结束';
 
+  $('#winStats').textContent = `${isRanked ? '排位对战' : '自定义对战'} · 对局时长 ${formatTime(game.gameTime)}`;
   $('#winOverlay').classList.remove('hidden');
 
 }
@@ -2077,13 +2439,35 @@ function showWinOverlay() {
 
 // ── Band UI ──
 
+const TOOL_GLYPHS = {
+  radio: 'M5 5a10 10 0 0 0 0 14M8 8a6 6 0 0 0 0 8M19 5a10 10 0 0 1 0 14M16 8a6 6 0 0 1 0 8M12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4',
+  infrared: 'M2 14q3-6 6 0t6 0 6 0M4 8q3-5 6 0t6 0 5 0M4 20q3-5 6 0t6 0 5 0',
+  visible: 'M2 12Q12-2 22 12 12 26 2 12ZM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7',
+  ultraviolet: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',
+  gamma: 'm14 2-11 12h8l-1 8 11-13h-8z',
+  sound: 'M2 10v4m4-7v10m4-14v18m4-15v12m4-9v6m4-4v2',
+  wall: 'M2 5h20v14H2zM2 10h20M2 14h20M9 5v5m7 0v4m-7 0v5',
+  lead: 'M12 2 3 6l1 6q1 6 8 10 7-4 8-10l1-6zM12 6v11',
+  mirror: 'M3 20 20 3m-14 18 2-2m3-3 2-2m3-3 2-2M2 11h9V2M7 6l4-4 4 4',
+  lens: 'M12 2q-9 10 0 20 9-10 0-20ZM2 7h6m-6 10h6m8-10 6 5-6 5',
+  sim_lens_concave: 'M6 2h12q-6 10 0 20H6Q12 12 6 2ZM2 9h6m-6 6h6m8-6 6-4m-6 10 6 4',
+  solar: 'M5 4h14l3 12H2zM3.5 10h17M10 4 9 16m5-12 1 12m-3 0v4m-5 0h10',
+  attack_tower: 'M4 21h16M7 21l2-9h6l2 9M5 12V5h3v3h2V3h4v5h2V5h3v7z',
+  fog_tower: 'M3 13a4 4 0 0 1 3-7 6 6 0 0 1 11 1q6 1 4 6H6m-4 4h15m-9 4h14',
+};
+
+function toolGlyph(id) {
+  const key = id === 'sim_mirror' ? 'mirror' : id === 'sim_lens_convex' ? 'lens' : id;
+  return `<svg class="hud-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="${TOOL_GLYPHS[key]}"/></svg>`;
+}
+
 function buildBandUI() {
 
   const box = $('#bandButtons');
 
   box.innerHTML = '';
 
-  Object.values(BANDS).forEach(b => {
+  Object.values(BANDS).forEach((b, index) => {
 
     const btn = document.createElement('button');
 
@@ -2095,10 +2479,12 @@ function buildBandUI() {
       ? `${formatStat(cost)}J`
       : `${formatStat(b.costMin)}-${formatStat(b.costMax)}J`;
 
-    btn.innerHTML = `<span>${b.label}</span><span class="cost">${costLabel}</span>`;
+    const shortcut = BAND_KEYS[index].toUpperCase();
+    btn.title = `${shortcut} · ${BAND_HELP[b.id]}`;
+    btn.innerHTML = `${toolGlyph(b.id)}<span>${b.label}</span><span class="cost">${costLabel}</span><kbd>${shortcut}</kbd>`;
 
     bindTap(btn, () => {
-
+      setToolPanel('bands');
       selectedBand = b.id;
 
       $$('.band-btn').forEach(x => x.classList.remove('active'));
@@ -2403,8 +2789,7 @@ function applyPhysicsModeUI() {
 function updateBuildCostHints() {
   if (!game?.isClassic?.()) return;
   $$('.build-btn').forEach((btn) => {
-    const label = btn.querySelector('span:first-child')?.textContent?.trim();
-    const id = Object.entries(BUILD_COSTS).find(([, c]) => c.label === label)?.[0];
+    const id = btn.dataset.buildId;
     if (id === 'solar') {
       const costEl = btn.querySelector('.cost');
       if (costEl) costEl.textContent = `${formatStat(game.getSolarBuildCost(localPlayerIdx))}J`;
@@ -2415,13 +2800,34 @@ function updateBuildCostHints() {
 function updateBandAvailability() {
   if (!game) return;
   const onAttack = game.players[localPlayerIdx]?.activeTower?.type === 'attack';
+  if (onAttack && (selectedBand === 'gamma' || selectedBand === 'sound')) selectTutorialBand('visible');
   $$('.band-btn').forEach((btn) => {
     const id = btn.dataset.bandId;
     const blockMainOnly = (id === 'gamma' || id === 'sound') && onAttack;
     btn.classList.toggle('disabled', blockMainOnly);
-    btn.disabled = !!blockMainOnly;
+    if (btn.disabled !== blockMainOnly) btn.disabled = blockMainOnly;
   });
 }
+
+function setToolPanel(panel) {
+  const sidebar = $('.game-sidebar');
+  sidebar.dataset.panel = panel;
+  $$('.tool-tabs button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.panel === panel)));
+  if (compactTools.matches) sidebar.scrollTop = 0;
+  if (panel !== 'build' && buildMode) {
+    buildMode = null;
+    simBuildStart = simBuildPhase = null;
+    renderer?.setSimBuildPreview(null);
+    $('.build-btn.active')?.classList.remove('active');
+    $('#buildEnergyPanel').classList.add('hidden');
+    $('#lensBuildPanel').classList.add('hidden');
+    $('#buildHelp').textContent = '';
+    updateDialForBuildMode();
+  }
+}
+
+$$('.tool-tabs button').forEach(btn => btn.addEventListener('click', () => setToolPanel(btn.dataset.panel)));
+$('#bandHelp').after($('#mobileVisibleBar'), $('#mobileRadioBar'));
 
 function buildBuildUI() {
 
@@ -2429,7 +2835,7 @@ function buildBuildUI() {
 
   box.innerHTML = '';
 
-  const order = game?.isSimulation?.() ? SIM_BUILD_ORDER : BUILD_ORDER;
+  const order = challenge?.level.allowedBuilds ?? (game?.isSimulation?.() ? SIM_BUILD_ORDER : BUILD_ORDER);
 
   order.forEach((id) => {
     const cfg = game?.isSimulation?.() && SIM_BUILD_COSTS[id]
@@ -2440,12 +2846,17 @@ function buildBuildUI() {
     const btn = document.createElement('button');
 
     btn.className = 'build-btn';
+    btn.dataset.buildId = id;
+    btn.title = BUILD_HELP[id] || cfg.label;
 
-    btn.innerHTML = `<span>${cfg.label}</span><span class="cost">${cfg.costHint || ''}</span>`;
+    const price = cfg.sim ? `${SIM_BUILD_COSTS[id].costPerCell}J / 格` : cfg.costHint;
+    btn.innerHTML = `${toolGlyph(id)}<span>${cfg.label}</span><span class="cost">${price || ''}</span>`;
 
     bindTap(btn, () => {
 
       buildMode = buildMode === id ? null : id;
+      $('#buildHelp').textContent = buildMode ? (game.isSimulation() && SIM_BUILD_COSTS[id]
+        ? `每格 ${SIM_BUILD_COSTS[id].costPerCell}J · 选择两个端点` : BUILD_HELP[id]) : '';
       simBuildStart = null;
       simBuildPhase = null;
       renderer?.setSimBuildPreview(null);
@@ -2495,7 +2906,11 @@ function buildBuildUI() {
 /** 按钮点按（鼠标 + 触控） */
 function bindTap(el, handler) {
   if (!el) return;
+  el.addEventListener('click', e => {
+    if (e.detail === 0 && !el.disabled) handler(e);
+  });
   el.addEventListener('pointerup', (e) => {
+    if (el.disabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -2637,17 +3052,26 @@ function handleCanvasTap(clientX, clientY) {
 
   if (buildMode) {
     const payload = { type: 'build', buildType: buildMode, x, y, energyInput: buildEnergyInput };
-    if (buildMode === 'mirror') payload.mirrorAngle = mirrorBuildAngle;
+    if (buildMode === 'mirror') payload.mirrorAngle = challenge ? mirrorBuildAngle : mirrorBuildDial?.snapTarget ?? mirrorBuildAngle;
     if (buildMode === 'lens') payload.lensFocal = lensBuildFocal;
     sendAction(payload);
     return;
   }
 
-  if (game.isClassic?.() && selectBuildingAt(x, y)) return;
+  if (challenge) {
+    const index = challenge.placements.findIndex(p => p.x === x && p.y === y);
+    if (index >= 0) updateChallengeReadout(index);
+    return;
+  }
+  if (game.isClassic?.() && selectBuildingAt(x, y)) {
+    if (selectedBuilding) setToolPanel('units');
+    return;
+  }
 
   if (game.isSimulation?.()) {
     const pt = renderer.screenToIntersection(clientX, clientY, game.gridSize);
     if (renderer.selectSimOpticsAt(game, localPlayerIdx, pt.x, pt.y)) {
+      setToolPanel('units');
       renderer.clearSolarSelection();
       renderer.clearFogTowerSelection();
       renderer.clearEmptyCellSelection();
@@ -2837,7 +3261,8 @@ function upgradeSelectedFogTower() {
 bindTap($('#btnUpgradeFogTower'), () => upgradeSelectedFogTower());
 
 function setLocalAimAbsolute(angle, fromTutorialAction = false) {
-  if (!game || game.paused) return;
+  if (challenge) return;
+  if (!game || game.paused || game.players[localPlayerIdx]?.gammaCharge) return;
   const a = normalizeAngle(angle);
   const aim = game.getAimRotation(localPlayerIdx);
   if (!aim) return;
@@ -2936,6 +3361,16 @@ document.addEventListener('keydown', (e) => {
   if (!game || game.paused) return;
   const tag = e.target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (challenge && e.key !== ' ') return;
+  const band = BAND_KEYS.indexOf(e.key.toLowerCase());
+  if (band >= 0 && e.key.length === 1) {
+    const button = $$('.band-btn')[band];
+    if (button && !button.disabled) {
+      button.click();
+    }
+    return;
+  }
   if (e.key === 'ArrowLeft') sendAction({ type: 'rotate', delta: -5 });
   if (e.key === 'ArrowRight') sendAction({ type: 'rotate', delta: 5 });
   if (e.key === ' ') {
@@ -3017,6 +3452,7 @@ function sendAction(action) {
   }
 
   if (action.type === 'rotate') {
+    if (game.players[localPlayerIdx].gammaCharge) return;
     game.rotate(localPlayerIdx, action.delta);
     uploadLocalRotation();
     if (usesBeamAimDial()) {
@@ -3308,6 +3744,9 @@ function updateTowerListUI() {
   towers.forEach((t) => {
     const btn = document.createElement('button');
     const hotkey = t.slot === 10 ? '0' : String(t.slot);
+    const wait = Math.ceil(t.readyAt - getDisplayGameTime());
+    btn.disabled = wait > 0;
+    if (wait > 0) t.label = `部署中 ${wait}s`;
     btn.className = 'tower-list-btn' + (activeKey === t.key ? ' active' : '');
     btn.innerHTML = `<span><strong>${t.slot}</strong> 进攻塔 <span class="coords">(${t.x},${t.y}) ${t.label}</span></span><span>[${hotkey}]</span>`;
     bindTap(btn, () => {
@@ -3397,9 +3836,7 @@ bindTap($('#btnDissolveRoom'), async () => {
   if (!net.isHost) return;
   const res = await net.dissolveRoom();
   if (res?.ok) {
-    game = null;
-    stopGameLoop();
-    showScreen('entryScreen');
+    leaveFinishedRoom();
     toast('房间已解散');
   } else {
     toast(res?.error || '解散失败', true);
@@ -3410,7 +3847,7 @@ bindTap($('#btnLeaveRoom'), async () => {
   if (net.isHost) return;
   const res = await net.leaveRoom();
   if (res?.ok) {
-    showScreen('entryScreen');
+    leaveFinishedRoom();
     toast('已离开房间');
   } else {
     toast(res?.error || '离开失败', true);

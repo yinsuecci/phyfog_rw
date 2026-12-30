@@ -27,15 +27,16 @@ export class VisionGrid {
   }
 
   inBounds(x, y) {
-    return x >= 0 && y >= 0 && x < this.gridSize && y < this.gridSize;
+    return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < this.gridSize && y < this.gridSize;
   }
 
-  revealCircle(cx, cy, r) {
+  revealCircle(cx, cy, r, visible = true) {
     const r2 = r * r;
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
+    const extent = Math.min(this.gridSize, Math.floor(r));
+    for (let dy = -extent; dy <= extent; dy++) {
+      for (let dx = -extent; dx <= extent; dx++) {
         if (dx * dx + dy * dy <= r2) {
-          this.set(cx + dx, cy + dy, true);
+          this.set(cx + dx, cy + dy, visible);
         }
       }
     }

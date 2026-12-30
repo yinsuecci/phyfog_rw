@@ -115,12 +115,12 @@ export const DEFAULT_SIMULATION_SETTINGS = {
 
 export const BUILD_COSTS = {
   wall: { label: '墙壁', baseCost: 0, hpFromEnergy: true, costHint: '按投入能量' },
-  lead: { label: '铅板', baseCost: 40, hp: 9999, costHint: '40J · 每人最多3块' },
-  attack_tower: { label: '进攻塔', baseCost: 0, hpFromHalfEnergy: true, minEnergy: 20, costHint: '≥20J · HP=½投入' },
+  lead: { label: '铅板', baseCost: 40, hp: 9999, costHint: '40J · 挡 γ' },
+  attack_tower: { label: '进攻塔', baseCost: 0, hpFromHalfEnergy: true, minEnergy: 20, costHint: '≥20J · 2.5s' },
   mirror: { label: '平面镜', baseCost: 10, hp: 20, costHint: '10J' },
   lens: { label: '透镜', baseCost: 5, hp: 15, costHint: '5J' },
   solar: { label: '太阳能板', baseCost: 10, hp: 3, energyPer10s: 2, conversionRate: 0.6, safeThreshold: 3, costHint: '10J' },
-  fog_tower: { label: '迷雾塔', baseCost: 0, hp: 40, costHint: '免费 · 每人1座' },
+  fog_tower: { label: '迷雾塔', baseCost: 0, hp: 40, costHint: '免费 · 限 1' },
 };
 
 /** 经典模式专用 */
@@ -131,6 +131,12 @@ export const CLASSIC_RULES = {
   RELOCATE_COST_INCREMENT: 10,
   SELL_REFUND_RATIO: 0.6,
   GAMMA_FIRE_COOLDOWN: 20,
+  GAMMA_CHARGE_SEC: 2,
+  ATTACK_DEPLOY_SEC: 2.5,
+  FOG_REBUILD_SEC: 10,
+  SCAN_SEC: 12,
+  RESERVE_CAP: 10,
+  RESERVE_PER_SEC: 0.2,
   BEACON_VISION_RADIUS: 3,
   SOLAR_COST_INCREMENT: 5,
   REPAIR_BASE_COST: 20,

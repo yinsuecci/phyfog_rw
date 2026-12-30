@@ -2,7 +2,7 @@
  * RayCaster.js — 光线投射（镜面边线段相交反射、透镜暴击圈）
  */
 import { BANDS, cellKey, degToRad, normalizeAngle, roundStat } from './constants.js';
-import { reflectAtMirror, findNearestMirrorHit, listMirrors, cellAt, nudgeOffGridLine, rayMirrorHit } from './mirrorUtils.js';
+import { reflectAtMirror, findNearestMirrorHit, listMirrors, cellAt, gridObstacleDistance, nudgeOffGridLine, rayMirrorHit } from './mirrorUtils.js';
 import {
   bandRefractsInMedium, mediumDistributionActive,
   tryRefractOnCellCrossing,
@@ -80,14 +80,14 @@ export class RayCaster {
     let mediumBounces = 0;
 
     for (let step = 0; step < MAX_STEPS; step++) {
-      const wallT = this._rayToObstacle(x, y, dx, dy, gs, shootOriginKey, bandId);
+      const wallT = gridObstacleDistance(this.ctx, x, y, dx, dy, bandId, shootOriginKey);
       let mirrorHit = null;
       if (bandId !== 'gamma' && mirrorBounces < MAX_MIRROR_REFLECTIONS) {
         mirrorHit = this._findMirrorHitRay(x, y, dx, dy, skipMirrorKey, bandId, MIRROR_EPS, shooterIdx, aimPreview);
       }
       let segmentLimit = wallT;
       const mirrorT = mirrorHit?.hit?.t;
-      if (mirrorHit && Number.isFinite(mirrorT) && mirrorT <= wallT + STEP * 0.51) {
+      if (mirrorHit && Number.isFinite(mirrorT) && mirrorT <= wallT) {
         segmentLimit = mirrorT;
       }
       if (aimPreview && this.ctx.canSee) {
@@ -253,29 +253,6 @@ export class RayCaster {
     return maxT;
   }
 
-  /** 射线到障碍（墙/铅板/边界）；忽略平面镜/透镜格子 */
-  _rayToObstacle(ox, oy, dx, dy, gs, skipOriginKey, bandId) {
-    let t = 0;
-    const maxT = gs * 3;
-    while (t < maxT) {
-      t += STEP;
-      const px = ox + dx * t;
-      const py = oy + dy * t;
-      const { gx, gy } = cellAt(px, py, dx, dy);
-      if (gx < 0 || gy < 0 || gx >= gs || gy >= gs) return t;
-      const key = cellKey(gx, gy);
-      if (skipOriginKey && key === skipOriginKey) continue;
-      const el = this.ctx.cells[key];
-      if (!el) continue;
-      if (el.type === 'wall' || el.type === 'lead') {
-        if (bandId === 'gamma') continue;
-        return Math.max(MIRROR_EPS, t - STEP * 0.25);
-      }
-      if (bandId === 'ultraviolet' && el.type === 'mirror' && !el.uvGrade) return t;
-    }
-    return maxT;
-  }
-
   _processCell(gx, gy, x, y, band, bandId, energy, shooterIdx, shootOriginKey, bags, onAlly, getRadio) {
     const key = cellKey(gx, gy);
     const gs = this.ctx.gridSize;
@@ -330,7 +307,6 @@ export class RayCaster {
     }
 
     if (el.type === 'lead') {
-      if (band.gammaRule) return false;
       bags.hits.push({ key, type: 'lead', blocked: true });
       return true;
     }

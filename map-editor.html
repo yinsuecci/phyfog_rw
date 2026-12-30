@@ -4,74 +4,107 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PhyFog 光学辐射对战 — 地图编辑器</title>
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/theme.css">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
-      --bg: #0d1117;
-      --sidebar: #161b22;
-      --panel: #21262d;
-      --border: #30363d;
-      --text: #e6edf3;
-      --text-muted: #8b949e;
-      --accent: #58a6ff;
-      --accent-hover: #79b8ff;
-      --danger: #f85149;
-      --success: #3fb950;
+      --bg: var(--ui-paper);
+      --sidebar: var(--ui-bg);
+      --panel: var(--ui-paper);
+      --border: var(--ui-rule);
+      --text: var(--ui-ink);
+      --text-muted: var(--ui-sub);
+      --accent: var(--ui-accent);
+      --danger: var(--ui-danger);
+      --mono: var(--ui-mono);
+      --grid: #dce4ed;
+      --major-grid: #b6c3d2;
+      --rail: clamp(248px, 20vw, 300px);
+      scrollbar-color: var(--border) transparent;
+      scrollbar-width: thin;
     }
 
     body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      font-family: var(--ui-font);
       background: var(--bg);
       color: var(--text);
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
-      display: flex;
+      display: grid;
+      grid-template-areas: "head head head" "tools board settings";
+      grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail);
+      grid-template-rows: auto minmax(0, 1fr);
     }
+
+    input, button, select { font-family: inherit; min-width: 0; }
+    button { touch-action: manipulation; }
+    button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
+    }
+    select {
+      font-size: 13px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 6px; color: var(--text); padding: 6px 8px;
+    }
+    .editor-header {
+      grid-area: head; min-height: 58px; padding: 10px 18px; display: flex; gap: 16px;
+      align-items: center; background: var(--sidebar);
+      border-bottom: 1px solid var(--border);
+    }
+    .editor-brand { display: flex; align-items: center; gap: 10px; }
+    .editor-brand h1 { font-family: var(--ui-heading); font-size: 17px; white-space: nowrap; }
+    .editor-brand span { font-size: 21px; padding-right: 14px; margin-right: 8px; border-right: 1px solid var(--border); }
+    .editor-header [data-theme-picker] { flex: none; margin-left: auto; }
+    .editor-actions { display: flex; gap: 8px; align-items: center; }
+    .editor-actions button { min-height: 36px; width: auto; margin: 0; padding: 6px 16px; }
+    #loadExample { color: var(--accent); border-color: transparent; background: none; }
+    #loadExample:hover { background: var(--ui-soft); }
+    .pane-tabs { grid-area: tabs; display: none; }
 
     /* ── Sidebar ── */
     .sidebar {
-      width: 280px;
-      min-width: 280px;
+      grid-area: tools;
       background: var(--sidebar);
       border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       overflow-y: auto;
-      z-index: 10;
+      scrollbar-width: thin;
+      overscroll-behavior: contain;
     }
 
-    .sidebar-header {
+    .settings {
+      grid-area: settings;
+      border-left: 1px solid var(--border);
+      border-right: 0;
+    }
+
+    .section {
       padding: 16px;
       border-bottom: 1px solid var(--border);
     }
 
-    .sidebar-header h1 {
-      font-size: 15px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-    }
-
-    .sidebar-header p {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    .section {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-    }
-
     .section-title {
-      font-size: 11px;
+      font-family: var(--ui-heading);
+      font-size: 14px;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-muted);
-      margin-bottom: 10px;
+      letter-spacing: .05em;
+      color: var(--text);
+      margin-bottom: 12px;
     }
-
+    details.section > summary { cursor: pointer; list-style: none; margin-bottom: 0; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: '+'; float: right; font: 18px var(--mono); color: var(--accent); }
+    details[open] > summary.section-title { margin-bottom: 14px; }
+    details[open] > summary::after { content: '−'; }
+    .field-inline { display: flex; gap: 10px; justify-content: space-between; align-items: center; }
+    .field.field-inline label { margin: 0; }
+    .field.field-inline input[type="number"] { width: 90px; }
+    .param-row.medium-region-row > label { min-width: auto; }
+    .team-name-input { min-width: 0; }
+    .settings .section:last-child { margin-bottom: 12px; }
     .field {
       margin-bottom: 10px;
     }
@@ -94,6 +127,7 @@
     .field input[type="range"] {
       width: 100%;
       accent-color: var(--accent);
+      height: 15px;
       cursor: pointer;
     }
 
@@ -172,7 +206,7 @@
     /* ── Toolbar ── */
     .toolbar {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
     }
 
@@ -180,10 +214,11 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 8px 10px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 8px;
+      padding: 8px;
+      min-height: 40px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 2px;
       color: var(--text);
       font-size: 12px;
       cursor: pointer;
@@ -192,21 +227,22 @@
     }
 
     .tool-btn:hover {
-      background: #2d333b;
-      border-color: #484f58;
+      background: var(--ui-soft);
+      border-color: var(--border);
     }
 
     .tool-btn.active {
-      background: #1f3a5f;
+      background: var(--ui-soft);
       border-color: var(--accent);
       color: var(--accent);
     }
 
-    .tool-btn .icon {
-      font-size: 16px;
-      width: 20px;
-      text-align: center;
-      flex-shrink: 0;
+    .tool-btn .icon { display: block; width: 18px; height: 18px; flex-shrink: 0; }
+    .tool-btn[data-tool="eraser"] { grid-column: 1 / -1; justify-content: center; }
+    .tool-btn[data-player] .icon { display: grid; place-items: center; }
+    .tool-btn[data-player] .icon::before {
+      content: ''; width: 8px; height: 8px; background: currentColor; border-radius: 50%;
+      outline: 1px solid; outline-offset: 3px;
     }
 
     /* ── Params panel ── */
@@ -235,6 +271,10 @@
       flex: 1;
       accent-color: var(--accent);
     }
+    .param-row input[type="number"], .param-row select {
+      flex: 1; background: var(--panel); border: 1px solid var(--border);
+      color: var(--text); padding: 4px 8px; font-size: 12px;
+    }
 
     .param-row .param-val {
       font-size: 12px;
@@ -259,7 +299,7 @@
 
     .medium-pick-btn.active {
       font-weight: 600;
-      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+      outline: 1px solid var(--text); outline-offset: 1px;
     }
 
     .mirror-angle-dial-wrap {
@@ -292,9 +332,8 @@
       inset: var(--dial-inset, 22px);
       z-index: 1;
       border-radius: 50%;
-      border: 2px solid rgba(88, 166, 255, 0.45);
-      background: rgba(13, 17, 23, 0.88);
-      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--text-muted);
+      background: var(--panel);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -304,7 +343,7 @@
 
     .mirror-param-dial.is-aiming .aim-dial-ring {
       border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.25);
+      outline: 2px solid var(--ui-soft);
     }
 
     .mirror-param-dial .aim-dial-hint {
@@ -333,7 +372,6 @@
       border-left: 8px solid transparent;
       border-right: 8px solid transparent;
       border-bottom: 14px solid var(--accent);
-      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
     }
 
     .mirror-param-dial .aim-dial-arrows {
@@ -354,14 +392,13 @@
       padding: 0;
       border: 1px solid var(--border);
       border-radius: 6px;
-      background: rgba(15, 20, 25, 0.92);
+      background: var(--panel);
       color: var(--text-muted);
       font-size: 10px;
       line-height: 1;
       cursor: pointer;
       pointer-events: auto;
       z-index: 5;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
       touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
     }
@@ -385,7 +422,7 @@
       padding: 4px 8px;
       border: 1px solid var(--border);
       border-radius: 6px;
-      background: rgba(15, 20, 25, 0.92);
+      background: var(--panel);
       color: var(--text-muted);
       font-size: 11px;
       cursor: pointer;
@@ -400,7 +437,7 @@
     .mirror-param-dial .aim-dial-arrows .aim-snap-btn:hover {
       border-color: var(--accent);
       color: var(--accent);
-      background: rgba(88, 166, 255, 0.2);
+      background: var(--ui-soft);
     }
 
     .player-rotate-list {
@@ -424,9 +461,6 @@
       transition: background 0.15s;
     }
 
-    .player-rotate-btn:hover {
-      background: #2d333b;
-    }
 
     .player-dot {
       width: 10px;
@@ -442,7 +476,7 @@
       background: var(--accent);
       border: none;
       border-radius: 8px;
-      color: #0d1117;
+      color: var(--ui-on-accent);
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
@@ -450,7 +484,7 @@
     }
 
     .export-btn:hover {
-      background: var(--accent-hover);
+      outline: 1px solid var(--accent);
     }
 
     .import-btn {
@@ -469,24 +503,19 @@
 
     .import-btn:hover {
       border-color: var(--accent);
-      background: #1f3a5f33;
+      background: var(--ui-soft);
     }
 
     .import-status {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 6px;
-      word-break: break-all;
+      min-width: 0; max-width: 32%; overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap; font-size: 12px; color: var(--text-muted);
+      border-left: 1px solid var(--border); padding-left: 16px;
     }
-
-    .sidebar-footer {
-      padding: 12px 16px;
-      margin-top: auto;
-    }
+    .editor-actions { flex-shrink: 0; }
 
     /* ── Canvas area ── */
     .main {
-      flex: 1;
+      grid-area: board;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -496,7 +525,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 16px;
+      padding: 12px 16px;
       background: var(--sidebar);
       border-bottom: 1px solid var(--border);
       font-size: 12px;
@@ -504,13 +533,20 @@
       flex-shrink: 0;
     }
 
-    .canvas-bar .coords {
-      font-variant-numeric: tabular-nums;
-      color: var(--text);
+    .canvas-bar .coords { font-variant-numeric: tabular-nums; color: var(--text); }
+    .canvas-bar { gap: 10px; flex-wrap: wrap; }
+    #currentToolLabel { color: var(--accent); padding-left: 6px; }
+    .canvas-footer {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px;
+      font-size: 12px; color: var(--text-muted); background: var(--sidebar);
+      border-top: 1px solid var(--border); padding: 10px 16px;
     }
+    #boardSize { color: var(--accent); font-family: var(--mono); }
+    #mouseCoords { margin-left: auto; white-space: nowrap; }
+    #simBuildHint:empty { display: none; }
 
     #simBuildHint {
-      color: #0891b2;
+      color: var(--accent);
       font-size: 11px;
     }
 
@@ -534,7 +570,8 @@
       justify-content: center;
     }
 
-    .zoom-btn:hover { background: #2d333b; }
+    .zoom-btn:hover, .player-rotate-btn:hover { background: var(--ui-soft); border-color: var(--accent); }
+    .zoom-btn.text { width: auto; padding: 0 9px; font-size: 12px; }
 
     .zoom-label {
       min-width: 40px;
@@ -544,13 +581,17 @@
 
     .canvas-wrap {
       flex: 1;
+      display: flex;
       overflow: auto;
-      background: #000;
+      background: var(--bg);
       position: relative;
     }
 
     #mapCanvas {
       display: block;
+      flex: none;
+      margin: auto;
+      outline: 1px solid var(--text-muted);
       cursor: crosshair;
     }
 
@@ -566,23 +607,110 @@
       color: var(--accent);
       margin-bottom: 8px;
       padding: 6px 8px;
-      background: #1f3a5f33;
-      border-radius: 6px;
-      border: 1px solid #1f3a5f;
+      background: var(--ui-soft);
+      border-left: 2px solid var(--accent);
+    }
+    #paramsPanel:not(.visible) + .empty-selection {
+      display: block; font-size: 12px; padding: 10px; border: 1px dashed var(--border);
+      color: var(--text-muted); line-height: 1.65;
+    }
+    .empty-selection { display: none; }
+    .sidebar input:not([type="range"]), .editor-actions button, select,
+    .zoom-btn, .player-rotate-btn, .mirror-nudge-btn,
+    .mirror-param-dial .aim-dial-arrows .aim-snap-btn { border-radius: 2px; }
+    :root[data-theme="book"] {
+      --grid: #ded9cb;
+      --major-grid: #b9b3a4;
+    }
+    [data-theme="book"] .editor-header { border-color: var(--text); }
+    [data-theme="book"] .editor-brand span { font-style: italic; }
+    [data-theme="book"] .section-title { font-size: 16px; }
+    :root[data-theme="chalk"] {
+      --grid: #395c50;
+      --major-grid: #517563;
+    }
+    [data-theme="chalk"] .export-btn {
+      border: 1px solid var(--accent); background: none; color: var(--accent);
+    }
+    [data-theme="chalk"] .section-title { font-size: 16px; color: var(--accent); }
+    :root:not([data-theme="lab"]) .field label,
+    :root:not([data-theme="lab"]) .tool-btn { font-size: 14px; }
+    @media (max-width: 1020px) {
+      body { grid-template-areas: "head head" "tabs board" "tools board";
+        grid-template-columns: var(--rail) minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0,1fr); }
+      .settings { grid-area: tools; }
+      .pane-tabs { display: flex; background: var(--sidebar); border-right: 1px solid var(--border); }
+      .pane-tabs button {
+        flex: 1; padding: 10px 0; color: var(--text-muted); cursor: pointer;
+        background: transparent; border: 0; border-bottom: 2px solid var(--border);
+      }
+      .pane-tabs button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+      body:not(.show-settings) .settings, .show-settings .tools { display: none; }
+      .editor-header { flex-wrap: wrap; gap: 6px 12px; }
+      .import-status { max-width: 24%; }
+      .editor-actions button { padding: 5px 10px; }
+    }
+    @media (max-width: 720px) {
+      body { grid-template-areas: "head" "board" "tabs" "tools";
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) auto min(32dvh, 290px); }
+      .editor-header { padding: 8px 12px; }
+      .editor-brand h1 { font-size: 14px; }
+      .editor-brand span { font-size: 16px; padding-right: 8px; margin-right: 4px; }
+      .import-status { flex: 1; max-width: none; padding-left: 10px; }
+      .editor-actions { width: 100%; }
+      .editor-actions button { flex: 1; font-size: 12px; min-height: 34px; }
+      .canvas-bar { padding: 6px 10px; gap: 5px; }
+      .zoom-controls { gap: 4px; }
+      .zoom-btn.text { padding: 0 6px; }
+      .canvas-footer { padding: 6px 10px; gap: 8px; font-size: 11px; }
+      .toolbar { grid-template-columns: repeat(3, minmax(0,1fr)); }
+      .tool-btn[data-tool="eraser"] { grid-column: auto; justify-content: flex-start; }
+      .tool-btn { font-size: 11px; padding: 7px 5px; gap: 5px; }
+      .section { padding: 10px 12px; }
+      .tools .section:first-child > .section-title { display: none; }
+      .sidebar { padding-bottom: env(safe-area-inset-bottom); }
+    }
+    @media (max-width: 530px) {
+      .import-status { order: 1; flex: 1 0 100%; padding: 0; border: none; }
+      .editor-actions button { padding-inline: 2px; }
+      :root:not([data-theme="lab"]) .tool-btn { font-size: 12px; }
+      .editor-brand { flex: none; }
     }
   </style>
 </head>
 <body>
 
-<aside class="sidebar">
-  <div class="sidebar-header">
-    <h1>PhyFog 地图编辑器</h1>
-    <p>光学辐射对战 · 网格地图设计工具</p>
+<header class="editor-header">
+  <div class="editor-brand">
+    <h1><span>PhyFog</span> 地图编辑器</h1>
   </div>
+  <p class="import-status" id="importStatus" role="status">未命名地图</p>
+  <select data-theme-picker aria-label="界面风格"></select>
+  <div class="editor-actions">
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <button type="button" class="import-btn" id="loadExample" title="打开双人地图「折光峡谷」">载入示例</button>
+    <button type="button" class="import-btn" id="importBtn">导入 JSON</button>
+    <button type="button" class="export-btn" id="exportBtn">导出 JSON</button>
+  </div>
+</header>
+<nav class="pane-tabs" aria-label="编辑面板">
+  <button type="button" id="tabTools" aria-pressed="true">绘图工具</button>
+  <button type="button" id="tabSettings" aria-pressed="false">地图设置</button>
+</nav>
 
+<aside class="sidebar settings" aria-label="地图设置">
   <!-- Map Settings -->
   <div class="section">
     <div class="section-title">地图设置</div>
+    <div class="field field-inline">
+      <label for="physicsMode">物理模式</label>
+      <select id="physicsMode">
+        <option value="classic">经典模式</option>
+        <option value="simulation">仿真光学版</option>
+      </select>
+    </div>
     <div class="field">
       <label>格子数量 <span class="val" id="gridSizeVal">100</span></label>
       <input type="range" id="gridSize" min="20" max="120" value="100">
@@ -591,8 +719,8 @@
       <label>格子大小 (px) <span class="val" id="cellSizeVal">30</span></label>
       <input type="range" id="cellSize" min="20" max="50" value="30">
     </div>
-    <div class="field">
-      <label>初始能量 (J)</label>
+    <div class="field field-inline">
+      <label for="initialEnergy">初始能量 (J)</label>
       <input type="number" id="initialEnergy" min="1" max="9999" value="100">
     </div>
     <div class="field">
@@ -607,14 +735,10 @@
       <label>队伍数量 <span class="val" id="teamCountVal">2</span></label>
       <input type="range" id="teamCount" min="2" max="6" value="2">
     </div>
-    <div class="field">
-      <label>物理模式</label>
-      <select id="physicsMode">
-        <option value="classic">模拟版</option>
-        <option value="simulation">仿真光学版</option>
-      </select>
-    </div>
-    <div class="section-title" style="margin-top:12px">介质分布</div>
+    <div id="teamsEditor" class="teams-editor"></div>
+  </div>
+  <details class="section">
+    <summary class="section-title">介质分布</summary>
     <div class="field">
       <label>区域数量 <span class="val" id="mediumRegionCountVal">1</span></label>
       <input type="range" id="mediumRegionCount" min="1" max="8" value="1">
@@ -626,8 +750,9 @@
     </label>
     <p class="hint" id="mediumPaintHint">区域数≥2：先「选用」某介质，再选工具栏「介质涂格」点地图格子；Ctrl 或连选后拖拽为矩形</p>
     <p class="hint" id="mediumPaintStatus">已涂 0 格</p>
-    <div id="teamsEditor" class="teams-editor"></div>
-    <div class="section-title" style="margin-top:12px">默认生命值</div>
+  </details>
+  <details class="section">
+    <summary class="section-title">默认生命值</summary>
     <div class="field">
       <label>主光塔 HP</label>
       <input type="number" id="defaultHpPlayer" min="1" max="9999" value="100">
@@ -644,27 +769,30 @@
       <label>墙壁 HP</label>
       <input type="number" id="defaultHpWall" min="1" max="9999" value="100">
     </div>
-    <div class="section-title" style="margin-top:12px">信标与胜利条件</div>
+  </details>
+  <details class="section" id="victoryPanel" open>
+    <summary class="section-title">信标与胜利条件</summary>
     <div class="field">
       <label>信标默认激活能量 (J)</label>
       <input type="number" id="defaultBeaconActivation" min="1" max="9999" value="10">
     </div>
     <label class="field-check">
       <input type="checkbox" id="winCaptureBeacons" checked>
-      <span>占据所有信标获胜</span>
+      <span>同一队伍占领全部信标获胜</span>
     </label>
     <label class="field-check">
       <input type="checkbox" id="winDestroyTower" checked>
-      <span>摧毁对方主光塔获胜</span>
+      <span>摧毁所有敌方主光塔获胜</span>
     </label>
-    <p class="win-hint">信标：可见光能量 ≥ 激活阈值时可占领；对手能量更高则夺取</p>
-  </div>
-
+    <p class="win-hint">可见光（1–10 J）、紫外光（20 J）或 γ 射线（50 J）达到阈值即可占领中立信标。敌方以相同或更高能量命中即可夺取。</p>
+  </details>
+</aside>
+<aside class="sidebar tools" aria-label="绘图工具">
   <!-- Toolbar -->
   <div class="section">
-    <div class="section-title">工具栏</div>
+    <div class="section-title">绘图工具</div>
     <div class="toolbar" id="toolbar"></div>
-    <p class="hint">左键点击或拖拽连续放置 · 每格仅一个单位 · 同类型工具单击可选中编辑 · 透镜选中显示聚焦圈</p>
+    <p class="hint" id="toolHelp">点击放置，拖动绘制一排墙壁。右键擦除。</p>
   </div>
 
   <!-- Params -->
@@ -675,7 +803,7 @@
       <div id="paramWall" style="display:none">
         <div class="param-row">
           <label>生命值</label>
-          <input type="number" id="wallHp" min="1" max="9999" value="100" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
+          <input type="number" id="wallHp" min="1" max="9999" value="100">
         </div>
       </div>
       <div id="paramMirror" style="display:none">
@@ -710,17 +838,17 @@
       <div id="paramSolar" style="display:none">
         <div class="param-row">
           <label>每十秒能量</label>
-          <input type="number" id="solarEnergyPer10s" min="0" max="9999" value="10" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
+          <input type="number" id="solarEnergyPer10s" min="0" max="9999" value="10">
           <span class="param-val">J</span>
         </div>
         <div class="param-row">
           <label>转化倍率</label>
-          <input type="number" id="solarConversion" min="0" max="100" value="60" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
+          <input type="number" id="solarConversion" min="0" max="100" value="60">
           <span class="param-val">%</span>
         </div>
         <div class="param-row">
           <label>生命值</label>
-          <input type="number" id="solarHp" min="1" max="9999" value="50" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
+          <input type="number" id="solarHp" min="1" max="9999" value="50">
         </div>
       </div>
       <div id="paramAttack" style="display:none">
@@ -731,57 +859,58 @@
         </div>
         <div class="param-row">
           <label>生命值</label>
-          <input type="number" id="attackHp" min="1" max="9999" value="80" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
+          <input type="number" id="attackHp" min="1" max="9999" value="80">
         </div>
       </div>
       <div id="paramPlayer" style="display:none">
         <div class="param-row">
           <label>所属队伍</label>
-          <select id="playerTeam" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px"></select>
+          <select id="playerTeam"></select>
         </div>
         <div class="param-row">
           <label>生命值</label>
-          <input type="number" id="playerHp" min="1" max="9999" value="100" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
+          <input type="number" id="playerHp" min="1" max="9999" value="100">
         </div>
       </div>
       <div id="paramBeacon" style="display:none">
         <div class="param-row">
           <label>激活能量</label>
-          <input type="number" id="beaconActivation" min="1" max="9999" value="10" style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">
+          <input type="number" id="beaconActivation" min="1" max="9999" value="10">
           <span class="param-val">J</span>
         </div>
-        <p class="hint" style="margin-top:4px">可见光照射能量 ≥ 此值可激活；更高能量可夺取</p>
+        <p class="hint" style="margin-top:4px">激活阈值建议不超过 50 J。敌方要达到当前占领能量才能夺取，己方可用更高能量加固。</p>
       </div>
     </div>
-    <div class="section-title" style="margin-top:12px">旋转光塔</div>
-    <div class="player-rotate-list" id="playerRotateList"></div>
-    <p class="hint">选中 Pn 光塔工具后点击地图放置位置 · 进攻塔选中后可调整朝向与生命值</p>
+    <p class="empty-selection">选择地图上与当前工具同类的单位，即可编辑参数。</p>
   </div>
-
-  <div class="sidebar-footer">
-    <input type="file" id="importFile" accept=".json,application/json" hidden>
-    <button type="button" class="import-btn" id="importBtn">📂 导入 JSON</button>
-    <button type="button" class="export-btn" id="exportBtn">💾 导出 JSON</button>
-    <p class="import-status" id="importStatus"></p>
+  <div class="section">
+    <div class="section-title">旋转光塔</div>
+    <div class="player-rotate-list" id="playerRotateList"></div>
+    <p class="hint">使用对应的光塔工具，在地图上点击可移动玩家的起始位置。</p>
   </div>
 </aside>
 
 <main class="main">
   <div class="canvas-bar">
-    <span>工具: <strong id="currentToolLabel">墙壁</strong></span>
+    <span>当前工具<strong id="currentToolLabel">墙壁</strong></span>
     <span class="coords" id="simBuildHint"></span>
-    <span class="coords" id="beaconCount">信标: 0</span>
-    <span class="coords" id="mouseCoords">—</span>
     <div class="zoom-controls">
       <button class="zoom-btn" id="zoomOut" title="缩小">−</button>
       <span class="zoom-label" id="zoomLabel">100%</span>
       <button class="zoom-btn" id="zoomIn" title="放大">+</button>
-      <button class="zoom-btn" id="zoomReset" title="重置缩放" style="font-size:11px;width:auto;padding:0 8px">重置</button>
+      <button class="zoom-btn text" id="zoomReset" title="重置缩放">100%</button>
+      <button class="zoom-btn text" id="zoomFit" title="完整显示地图">全图</button>
     </div>
   </div>
   <div class="canvas-wrap" id="canvasWrap">
     <canvas id="mapCanvas"></canvas>
   </div>
+  <footer class="canvas-footer">
+    <span id="boardSize"></span>
+    <span id="beaconCount">信标: 0</span>
+    <span id="elementCount"></span>
+    <span id="mouseCoords">坐标 (—, —)</span>
+  </footer>
 </main>
 
 <script>
@@ -1234,22 +1363,22 @@
   ];
 
   const SIM_TOOLS = [
-    { id: 'sim_mirror', icon: '╱', label: '平面镜', desc: '两次点击确定镜面' },
-    { id: 'sim_lens_convex', icon: '⤴', label: '凸透镜', desc: '三次点击：两端+焦距' },
-    { id: 'sim_lens_concave', icon: '⤵', label: '凹透镜', desc: '三次点击：两端+焦距' },
+    { id: 'sim_mirror', label: '平面镜', desc: '两次点击确定镜面' },
+    { id: 'sim_lens_convex', label: '凸透镜', desc: '三次点击：两端+焦距' },
+    { id: 'sim_lens_concave', label: '凹透镜', desc: '三次点击：两端+焦距' },
   ];
   const SIM_TOOL_IDS = new Set(SIM_TOOLS.map((t) => t.id));
 
   const TOOLS = [
-    { id: 'wall',         icon: '■', label: '墙壁',     desc: '单击放置 · 按住拖动建直线一排' },
-    { id: 'mirror',       icon: '◇', label: '平面镜',   desc: '可调角度，不反射γ射线' },
-    { id: 'lens',         icon: '○', label: '透镜',     desc: '可调焦距，不影响γ射线' },
-    { id: 'solar',        icon: '☀️', label: '太阳能板', desc: '能量转化 · 按住拖动批量放置' },
-    { id: 'lead',         icon: '▣', label: '铅板',     desc: '阻挡所有光 · 按住拖动批量放置' },
-    { id: 'attack_tower', icon: '⚔️', label: '进攻塔',   desc: '可占领切换视角' },
-    { id: 'beacon',       icon: '📡', label: '信标',     desc: '可见光激活，高能量夺取，占满获胜' },
-    { id: 'medium_paint', icon: '▦', label: '介质涂格', desc: '选用介质后点击/拖拽涂格；Ctrl 或连选=矩形' },
-    { id: 'eraser',       icon: '🧼', label: '橡皮擦',   desc: '清除格子 · 按住拖动批量擦除 · 右键亦可擦除' },
+    { id: 'wall',         label: '墙壁',     desc: '单击放置 · 按住拖动建直线一排' },
+    { id: 'mirror',       label: '平面镜',   desc: '可调角度，不反射γ射线' },
+    { id: 'lens',         label: '透镜',     desc: '可调焦距，不影响γ射线' },
+    { id: 'solar',        label: '太阳能板', desc: '能量转化 · 按住拖动批量放置' },
+    { id: 'lead',         label: '铅板',     desc: '阻挡所有光（含 γ 射线）· 按住拖动批量放置' },
+    { id: 'attack_tower', label: '进攻塔',   desc: '可占领切换视角' },
+    { id: 'beacon',       label: '信标',     desc: '可见光、紫外光或 γ 射线达标可占领，敌方同能量即可夺取' },
+    { id: 'medium_paint', label: '介质涂格', desc: '选用介质后点击/拖拽涂格；Ctrl 或连选=矩形' },
+    { id: 'eraser',       label: '橡皮擦',   desc: '清除格子 · 按住拖动批量擦除 · 右键亦可擦除' },
   ];
   const STAMP_DRAG_TOOLS = new Set(['mirror', 'lens', 'solar', 'lead', 'attack_tower', 'beacon', 'eraser']);
   const MEDIUM_TOOL_IDS = new Set(['medium_paint']);
@@ -1498,6 +1627,21 @@
   }
 
   // ── Toolbar build ──
+  const toolShapes = {
+    wall: 'M2 4H22V20H2Z M2 12H22 M8 4V12 M16 12V20',
+    mirror: 'M3 19 19 3 M7 21 21 7 M2 8H11V1',
+    lens: 'M12 2Q1 12 12 22Q23 12 12 2Z M2 12H5 M19 12H22',
+    solar: 'M2 4H22V18H2Z M2 11H22 M9 4V18 M15 4V18 M12 18V21 M7 21H17',
+    lead: 'M3 3H21V21H3Z M3 9L9 3 M3 15L15 3 M3 21L21 3 M9 21L21 9 M15 21L21 15',
+    attack_tower: 'M10 5A8 8 0 1 0 10.01 5 M10 11A2 2 0 1 0 10.01 11 M16 7L21 2 M16 2H21V7',
+    beacon: 'M12 2L22 12L12 22L2 12Z M12 10A2 2 0 1 0 12.01 10',
+    medium_paint: 'M3 3H21V21H3Z M3 9H21 M3 15H21 M9 3V21 M15 3V21 M10 14L14 10',
+    eraser: 'M2 15 14 3 22 11 12 21H8Z M8 9 16 17 M12 21H22',
+    sim_lens_concave: 'M5 2Q13 12 5 22H19Q11 12 19 2Z',
+  };
+  toolShapes.sim_mirror = toolShapes.mirror;
+  toolShapes.sim_lens_convex = toolShapes.lens;
+
   function buildToolbar() {
     const toolbar = document.getElementById('toolbar');
     toolbar.innerHTML = '';
@@ -1509,7 +1653,7 @@
       const btn = document.createElement('button');
       btn.className = 'tool-btn' + (state.currentTool === tool.id ? ' active' : '');
       btn.dataset.tool = tool.id;
-      btn.innerHTML = `<span class="icon">${tool.icon}</span><span>${tool.label}</span>`;
+      btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${toolShapes[tool.id]}"/></svg><span>${tool.label}</span>`;
       btn.title = tool.desc;
       btn.addEventListener('click', () => selectTool(tool.id));
       toolbar.appendChild(btn);
@@ -1528,7 +1672,9 @@
       btn.className = 'tool-btn' + (state.currentTool === `player_${p.id}` ? ' active' : '');
       btn.dataset.tool = `player_${p.id}`;
       btn.dataset.player = p.id;
-      btn.innerHTML = `<span class="icon" style="color:${p.color}">◉</span><span>P${p.id} 光塔</span>`;
+      btn.innerHTML = '<span class="icon"></span><span></span>';
+      btn.firstElementChild.style.color = p.color;
+      btn.lastElementChild.textContent = `P${p.id} 光塔`;
       btn.title = `玩家 ${p.id} 主光塔 — 点击地图放置位置`;
       btn.addEventListener('click', () => selectTool(`player_${p.id}`));
       toolbar.appendChild(btn);
@@ -1544,10 +1690,12 @@
     updateParamsPanel();
     document.querySelectorAll('.tool-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tool === toolId);
+      btn.setAttribute('aria-pressed', String(btn.dataset.tool === toolId));
     });
     const label = [...TOOLS, ...SIM_TOOLS, ...state.players.map(p => ({ id: `player_${p.id}`, label: `P${p.id} 光塔` }))]
       .find(t => t.id === toolId);
     document.getElementById('currentToolLabel').textContent = label ? label.label : toolId;
+    document.getElementById('toolHelp').textContent = label?.desc || '在地图上点击空格设置光塔位置。';
     render();
   }
 
@@ -1761,20 +1909,31 @@
     const size = state.gridSize * state.cellSize;
     canvas.width = size;
     canvas.height = size;
-    canvas.style.width = size * state.zoom + 'px';
-    canvas.style.height = size * state.zoom + 'px';
+    document.getElementById('boardSize').textContent = state.gridSize + ' × ' + state.gridSize;
+    setZoom(fitView ? null : state.zoom);
     render();
   }
 
-  function countBeacons() {
-    return Object.values(state.cells).filter(el => el.type === 'beacon').length;
-  }
-
   function updateBeaconCount() {
-    document.getElementById('beaconCount').textContent = '信标: ' + countBeacons();
+    const cells = Object.values(state.cells);
+    const count = cells.reduce((n, e) => n + (e.type === 'beacon' ? 1 : 0), 0);
+    document.getElementById('beaconCount').textContent = '信标: ' + count;
+    document.getElementById('elementCount').textContent = '元件: ' + (cells.length + state.simOptics.length);
   }
 
   // ── Rendering ──
+  function readDrawingColors() {
+    const style = getComputedStyle(document.documentElement);
+    const color = name => style.getPropertyValue('--' + name).trim();
+    return {
+      paper: color('bg'), ink: color('text'), sub: color('text-muted'),
+      accent: color('accent'), soft: color('ui-soft'), mono: color('mono'),
+      grid: color('grid'), major: color('major-grid'),
+    };
+  }
+
+  let palette = readDrawingColors();
+
   function render() {
     const cs = state.cellSize;
     const gs = state.gridSize;
@@ -1785,7 +1944,7 @@
     const sim = state.physicsMode === 'simulation';
 
     // Background
-    ctx.fillStyle = sim ? '#ffffff' : '#000000';
+    ctx.fillStyle = palette.paper;
     ctx.fillRect(0, 0, W, W);
 
     drawMediumRegionsEditor();
@@ -1797,17 +1956,20 @@
       const r = state.visibility * cs;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(p.color, 0.08);
+      ctx.fillStyle = hexToRgba(p.color, 0.09);
       ctx.fill();
-      ctx.strokeStyle = hexToRgba(p.color, 0.25);
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = hexToRgba(p.color, 0.85);
+      ctx.setLineDash([cs * 0.4, cs * 0.24]);
+      ctx.lineWidth = 2;
       ctx.stroke();
+      ctx.setLineDash([]);
     });
 
     // Grid lines
-    ctx.strokeStyle = sim ? '#222222' : '#2a2a2a';
-    ctx.lineWidth = sim ? 1.2 : 1;
     for (let i = 0; i <= gs; i++) {
+      const major = i % 5 === 0;
+      ctx.strokeStyle = major ? palette.major : palette.grid;
+      ctx.lineWidth = major ? 1.5 : 1;
       ctx.beginPath();
       ctx.moveTo(i * cs, 0);
       ctx.lineTo(i * cs, W);
@@ -1846,9 +2008,12 @@
         const focusR = selEl.focal * cs;
         ctx.beginPath();
         ctx.arc(lcx, lcy, focusR, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(103, 232, 249, 0.06)';
+        ctx.save();
+        ctx.globalAlpha = 0.07;
+        ctx.fillStyle = palette.accent;
         ctx.fill();
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.65)';
+        ctx.restore();
+        ctx.strokeStyle = palette.accent;
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
         ctx.stroke();
@@ -1862,7 +2027,7 @@
     // Selection highlight
     if (state.selectedCell) {
       const { x, y } = state.selectedCell;
-      ctx.strokeStyle = '#58a6ff';
+      ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 2;
       ctx.strokeRect(x * cs + 1, y * cs + 1, cs - 2, cs - 2);
     }
@@ -1904,8 +2069,7 @@
   }
 
   function simOpticStrokeColor(type) {
-    if (type === 'sim_mirror') return '#1e293b';
-    return '#0369a1';
+    return type === 'sim_mirror' ? palette.ink : palette.accent;
   }
 
   function drawSimOptic(el) {
@@ -1938,7 +2102,7 @@
     const x2 = (prev.x2 ?? prev.x1) * cs;
     const y2 = (prev.y2 ?? prev.y1) * cs;
     ctx.save();
-    ctx.strokeStyle = 'rgba(59,130,246,0.85)';
+    ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 4]);
     ctx.beginPath();
@@ -1952,7 +2116,7 @@
       const mx = (prev.x1 + prev.x2) / 2 * cs;
       const my = (prev.y1 + prev.y2) / 2 * cs;
       const focal = computeEditorFocal(prev.x1, prev.y1, prev.x2, prev.y2, prev.focalPt.x, prev.focalPt.y);
-      ctx.strokeStyle = 'rgba(8,145,178,0.7)';
+      ctx.strokeStyle = palette.sub;
       ctx.lineWidth = 1.5;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
@@ -1960,11 +2124,11 @@
       ctx.lineTo(mx, my);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#0891b2';
+      ctx.fillStyle = palette.accent;
       ctx.beginPath();
       ctx.arc(fx, fy, 4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.font = '11px sans-serif';
+      ctx.font = '11px ' + palette.mono;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
       ctx.fillText(`f=${focal}`, fx + 6, fy - 4);
@@ -1994,16 +2158,13 @@
       const active = state.activeMediumRegion === i;
       const stroke = MEDIUM_REGION_STROKES[i % MEDIUM_REGION_STROKES.length];
       const tint = MEDIUM_REGION_COLORS[i % MEDIUM_REGION_COLORS.length];
-      const btnStyle = active
-        ? `background:${stroke};border-color:${stroke};color:#fff;`
-        : `background:${tint};border-color:${stroke};color:var(--text);`;
+      const btnStyle = `background:${tint};border-color:${stroke};color:var(--text);`;
       row.innerHTML = `
         <button type="button" class="medium-pick-btn${active ? ' active' : ''}" data-medium-pick="${i}"
           style="${btnStyle}"
           title="选用此介质并在地图涂格">区域 ${i + 1}</button>
         <label style="flex:0 0 auto">n=</label>
-        <input type="number" min="0.1" max="10" step="0.01" value="${md.refractiveIndices[i] ?? 1}" data-medium-idx="${i}"
-          style="flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px">`;
+        <input type="number" min="0.1" max="10" step="0.01" value="${md.refractiveIndices[i] ?? 1}" data-medium-idx="${i}">`;
       panel.appendChild(row);
       row.querySelector('input')?.addEventListener('change', (ev) => {
         const idx = Number(ev.target.dataset.mediumIdx);
@@ -2158,91 +2319,89 @@
     const y = el.y * cs;
     const cx = x + cs / 2;
     const cy = y + cs / 2;
-    const pad = cs * 0.12;
-
+    const pad = cs * 0.09;
+    const side = cs - 2 * pad;
     switch (el.type) {
       case 'wall':
-        ctx.fillStyle = '#4a4a4a';
-        ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
-        ctx.fillStyle = '#888';
-        ctx.font = `bold ${cs * 0.35}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('■', cx, cy);
+        ctx.fillStyle = palette.sub;
+        ctx.fillRect(x + pad, y + pad, side, side);
         break;
-
       case 'mirror': {
         const seg = getMirrorSegmentPx(el, cs);
-        ctx.fillStyle = 'rgba(192, 216, 240, 0.15)';
-        ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
-        ctx.strokeStyle = '#58a6ff';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
-        ctx.strokeStyle = '#fff';
+        const normal = (el.angle ?? 0) * Math.PI / 180;
+        ctx.strokeStyle = palette.ink;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(seg.x1, seg.y1);
         ctx.lineTo(seg.x2, seg.y2);
         ctx.stroke();
-        ctx.fillStyle = '#c0d8f0';
-        ctx.font = `bold ${cs * 0.22}px sans-serif`;
+        ctx.fillStyle = palette.ink;
+        ctx.font = 'bold ' + cs * 0.21 + 'px ' + palette.mono;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(Math.round(el.angle ?? 45) + '°', cx, cy);
+        ctx.fillText(Math.round(el.angle ?? 0) + '°',
+          cx + Math.cos(normal) * cs * 0.26, cy + Math.sin(normal) * cs * 0.3, cs * 0.44);
         break;
       }
-
       case 'lens':
-        ctx.strokeStyle = '#67e8f9';
+        ctx.fillStyle = palette.soft;
+        ctx.strokeStyle = palette.accent;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(cx - cs * 0.1, cy, cs * 0.22, cs * 0.32, 0, 0, Math.PI * 2);
+        ctx.moveTo(cx, y + pad);
+        ctx.quadraticCurveTo(x + pad, cy, cx, y + cs - pad);
+        ctx.quadraticCurveTo(x + cs - pad, cy, cx, y + pad);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
+        break;
+      case 'solar':
+        ctx.fillStyle = palette.soft;
+        ctx.fillRect(x + pad, y + pad, side, side);
+        ctx.strokeStyle = palette.accent;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + pad, y + pad, side, side);
         ctx.beginPath();
-        ctx.ellipse(cx + cs * 0.1, cy, cs * 0.22, cs * 0.32, 0, 0, Math.PI * 2);
+        ctx.moveTo(x + pad, y + cs * 0.4);
+        ctx.lineTo(x + cs - pad, y + cs * 0.4);
+        for (let i = 1; i <= 2; i++) {
+          const sx = x + pad + side * i / 3;
+          ctx.moveTo(sx, y + pad);
+          ctx.lineTo(sx, y + cs * 0.4);
+        }
         ctx.stroke();
-        ctx.fillStyle = '#67e8f933';
+        ctx.fillStyle = palette.ink;
+        ctx.font = cs * 0.17 + 'px ' + palette.mono;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(el.energyPer10s + 'J/10s', cx, cy + cs * 0.06, side * 0.9);
+        ctx.fillText(Math.round((el.conversionRate ?? 0.6) * 100) + '%', cx, cy + cs * 0.27);
+        break;
+      case 'lead':
+        ctx.fillStyle = palette.paper;
+        ctx.strokeStyle = palette.ink;
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(x + pad, y + pad, side, side);
+        ctx.strokeRect(x + pad, y + pad, side, side);
         ctx.beginPath();
-        ctx.arc(cx, cy, cs * 0.28, 0, Math.PI * 2);
+        for (let i = 1; i <= 3; i++) {
+          const h = side * i / 3;
+          ctx.moveTo(x + pad, y + pad + h);
+          ctx.lineTo(x + pad + h, y + pad);
+          if (i < 3) {
+            ctx.moveTo(x + cs - pad, y + cs - pad - h);
+            ctx.lineTo(x + cs - pad - h, y + cs - pad);
+          }
+        }
+        ctx.stroke();
+        break;
+      case 'attack_tower':
+        drawTower(cx, cy, cs, el.angle, palette.paper, palette.ink);
+        ctx.fillStyle = palette.ink;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cs * 0.13, 0, Math.PI * 2);
         ctx.fill();
         break;
-
-      case 'solar':
-        ctx.fillStyle = '#1a1a00';
-        ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = `${cs * 0.38}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('☀', cx, cy - cs * 0.12);
-        ctx.fillStyle = '#aaa';
-        ctx.font = `${cs * 0.15}px sans-serif`;
-        ctx.fillText(el.energyPer10s + 'J/10s', cx, cy + cs * 0.1);
-        ctx.fillText(Math.round((el.conversionRate ?? 0.6) * 100) + '%', cx, cy + cs * 0.28);
-        break;
-
-      case 'lead':
-        ctx.fillStyle = '#2d2d2d';
-        ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
-        ctx.strokeStyle = '#666';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
-        ctx.fillStyle = '#999';
-        ctx.font = `bold ${cs * 0.35}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('▣', cx, cy);
-        break;
-
-      case 'attack_tower':
-        drawTower(cx, cy, cs, el.angle, '#e2e8f0', '#94a3b8');
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = `${cs * 0.22}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('⚔', cx, cy - cs * 0.05);
-        break;
-
       case 'beacon':
         drawBeacon(cx, cy, cs, el.activationThreshold);
         break;
@@ -2250,50 +2409,45 @@
   }
 
   function drawBeacon(cx, cy, cs, threshold) {
-    const r = cs * 0.34;
-    ctx.strokeStyle = 'rgba(168, 85, 247, 0.35)';
-    ctx.lineWidth = 1;
-    for (let i = 1; i <= 2; i++) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, r + i * cs * 0.08, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.2)';
-    ctx.strokeStyle = '#c084fc';
+    const r = cs * 0.32;
+    const center = cy - cs * 0.1;
+    ctx.fillStyle = palette.soft;
+    ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cx, cy - r);
-    ctx.lineTo(cx + r * 0.55, cy);
-    ctx.lineTo(cx, cy + r);
-    ctx.lineTo(cx - r * 0.55, cy);
+    ctx.moveTo(cx, center - r);
+    ctx.lineTo(cx + r, center);
+    ctx.lineTo(cx, center + r);
+    ctx.lineTo(cx - r, center);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#e9d5ff';
-    ctx.font = `bold ${cs * 0.24}px sans-serif`;
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.arc(cx, center, cs * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.ink;
+    ctx.font = cs * 0.2 + 'px ' + palette.mono;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('📡', cx, cy - cs * 0.02);
-    ctx.fillStyle = '#c4b5fd';
-    ctx.font = `${cs * 0.14}px sans-serif`;
-    ctx.fillText('≥' + threshold + 'J', cx, cy + cs * 0.3);
+    ctx.fillText('≥' + threshold + 'J', cx, cy + cs * 0.37, cs * 0.92);
   }
 
   function drawPlayerTower(p) {
     const cs = state.cellSize;
     const cx = p.x * cs + cs / 2;
     const cy = p.y * cs + cs / 2;
-    drawTower(cx, cy, cs, p.angle, p.color, p.color);
-    ctx.fillStyle = '#fff';
-    ctx.font = `bold ${cs * 0.22}px sans-serif`;
+    drawTower(cx, cy, cs, p.angle, palette.paper, p.color);
+    ctx.fillStyle = palette.ink;
+    ctx.font = 'bold ' + cs * 0.38 + 'px ' + palette.mono;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('P' + p.id, cx, cy);
   }
 
   function drawTower(cx, cy, cs, angle, fillColor, strokeColor) {
-    const r = cs * 0.32;
-    ctx.fillStyle = fillColor + '44';
+    const r = cs * 0.42;
+    ctx.fillStyle = fillColor;
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -2303,13 +2457,13 @@
 
     // Direction arrow
     const rad = (angle * Math.PI) / 180;
-    const arrowLen = cs * 0.38;
+    const arrowLen = cs * 0.57;
     const ax = cx + Math.cos(rad) * arrowLen;
     const ay = cy + Math.sin(rad) * arrowLen;
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
+    ctx.moveTo(cx + Math.cos(rad) * r, cy + Math.sin(rad) * r);
     ctx.lineTo(ax, ay);
     ctx.stroke();
 
@@ -2394,8 +2548,8 @@
   function drawWallLinePreview(x0, y0, x1, y1, cs) {
     const cells = lineCells(x0, y0, x1, y1);
     ctx.save();
-    ctx.fillStyle = 'rgba(96, 165, 250, 0.38)';
-    ctx.strokeStyle = 'rgba(59, 130, 246, 0.85)';
+    ctx.fillStyle = palette.soft;
+    ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 2;
     ctx.setLineDash([4, 3]);
     cells.forEach(({ x, y }) => {
@@ -2813,14 +2967,29 @@
   });
 
   // ── Zoom ──
+  let fitView = true;
   function setZoom(z) {
-    state.zoom = Math.max(0.25, Math.min(3, z));
+    fitView = z == null;
     const size = state.gridSize * state.cellSize;
+    const limit = Math.max(1, Math.min(canvasWrap.clientWidth, canvasWrap.clientHeight) - 40);
+    const fit = Math.min(1.5, limit / size);
+    const centerX = (canvasWrap.scrollLeft + canvasWrap.clientWidth / 2) / Math.max(canvas.clientWidth, canvasWrap.clientWidth);
+    const centerY = (canvasWrap.scrollTop + canvasWrap.clientHeight / 2) / Math.max(canvas.clientHeight, canvasWrap.clientHeight);
+    state.zoom = Math.max(Math.min(fit, 0.25), Math.min(3, z ?? fit));
     canvas.style.width = size * state.zoom + 'px';
     canvas.style.height = size * state.zoom + 'px';
+    canvasWrap.scrollLeft = canvas.clientWidth * centerX - canvasWrap.clientWidth / 2;
+    canvasWrap.scrollTop = canvas.clientHeight * centerY - canvasWrap.clientHeight / 2;
     document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
   }
 
+  document.getElementById('zoomFit').addEventListener('click', () => setZoom(null));
+  window.addEventListener('resize', () => { if (fitView) setZoom(null); });
+  window.addEventListener('phyfog:theme', () => {
+    palette = readDrawingColors();
+    if (fitView) setZoom(null);
+    render();
+  });
   document.getElementById('zoomIn').addEventListener('click', () => setZoom(state.zoom + 0.1));
   document.getElementById('zoomOut').addEventListener('click', () => setZoom(state.zoom - 0.1));
   document.getElementById('zoomReset').addEventListener('click', () => setZoom(1));
@@ -2833,6 +3002,41 @@
   }, { passive: false });
 
   // ── Export / Import ──
+  function switchPane(settings) {
+    document.body.classList.toggle('show-settings', settings);
+    document.getElementById('tabTools').setAttribute('aria-pressed', String(!settings));
+    document.getElementById('tabSettings').setAttribute('aria-pressed', String(settings));
+    refreshMirrorDialLayout();
+  }
+  document.getElementById('tabTools').addEventListener('click', () => switchPane(false));
+  document.getElementById('tabSettings').addEventListener('click', () => switchPane(true));
+
+  function mapSnapshot() {
+    const { gridSize, cellSize, initialEnergy, visibility, playerCount, teamCount, teams, cells,
+      players, defaultHp, defaultBeaconActivation, winConditions, physicsMode,
+      simulationSettings, simOptics, mediumDistribution } = state;
+    return JSON.stringify({ gridSize, cellSize, initialEnergy, visibility, playerCount, teamCount,
+      teams, cells, players, defaultHp, defaultBeaconActivation, winConditions, physicsMode,
+      simulationSettings, simOptics, mediumDistribution });
+  }
+  let blankMap;
+  document.getElementById('loadExample').addEventListener('click', async event => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      const source = await fetch('/maps/rankedMap.json');
+      if (!source.ok) throw new Error('示例地图暂不可用');
+      const map = await source.json();
+      if (mapSnapshot() !== blankMap &&
+          !window.confirm('载入示例将替换当前地图。未导出的改动会丢失，是否继续？')) return;
+      fitView = true;
+      importJSON(map, map.meta?.name || '折光峡谷');
+    } catch {
+      setImportStatus('示例加载失败，请连接游戏服务器后重试。', true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
   document.getElementById('exportBtn').addEventListener('click', exportJSON);
 
   document.getElementById('importBtn').addEventListener('click', () => {
@@ -2854,7 +3058,8 @@
   function setImportStatus(msg, isError) {
     const el = document.getElementById('importStatus');
     el.textContent = msg;
-    el.style.color = isError ? '#f85149' : 'var(--text-muted)';
+    el.title = msg;
+    el.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
   }
 
   function syncSettingsUIFromState() {
@@ -2936,6 +3141,34 @@
     setImportStatus('已导入：' + (fileName || 'map.json'));
   }
 
+  function describeVictory(beacons) {
+    const { captureAllBeacons, destroyEnemyMainTower } = state.winConditions;
+    const goals = [];
+    if (captureAllBeacons) {
+      const tooHigh = beacons.find(b => b.activationThreshold > 50);
+      if (!beacons.length || tooHigh) {
+        const issue = tooHigh
+          ? `信标 (${tooHigh.x}, ${tooHigh.y}) 的阈值超过 50 J，请降低该信标的激活能量。`
+          : '尚未放置信标。请用「信标」工具放置至少一座信标。';
+        const effect = destroyEnemyMainTower
+          ? '目前只能通过摧毁所有敌方主光塔获胜。'
+          : '当前设置下没有任何队伍能获胜。';
+        const hint = '也可取消勾选「同一队伍占领全部信标获胜」。';
+        if (!window.confirm(`${effect}\n${issue}${hint}\n\n确定：按原设置导出。取消：返回调整。`)) {
+          setImportStatus(issue + hint, true);
+          switchPane(true);
+          document.getElementById('victoryPanel').open = true;
+          document.getElementById('winCaptureBeacons').focus();
+          return null;
+        }
+      } else {
+        goals.push('同一队伍占领全部信标');
+      }
+    }
+    if (destroyEnemyMainTower) goals.push('摧毁所有敌方主光塔');
+    return goals.length ? goals.join('，或') + '即可获胜' : '无可达成的自动胜利条件';
+  }
+
   function exportJSON() {
     try {
     const elements = Object.values(state.cells).map(el => {
@@ -2957,6 +3190,8 @@
     });
 
     const beacons = elements.filter(el => el.type === 'beacon');
+    const victoryDescription = describeVictory(beacons);
+    if (!victoryDescription) return;
 
     const data = {
       version: '1.5',
@@ -2996,8 +3231,8 @@
         activationThreshold: b.activationThreshold,
       })),
       beaconRules: {
-        activation: '可见光照射能量 >= activationThreshold 时激活并占领',
-        capture: '已被占领时，对手可见光能量更高则夺取归属',
+        activation: '可见光、紫外光或 γ 射线命中中立信标，能量 ≥ activationThreshold 即可占领',
+        capture: '敌方以相同或更高能量命中即可夺取，己方可用更高能量加固',
       },
       players: state.players.map(p => ({
         id: p.id,
@@ -3014,14 +3249,14 @@
         mirror: '平面镜，可调角度，不反射γ射线',
         lens: '透镜，可调焦距，不影响γ射线',
         solar: '太阳能板，每十秒产能量与转化能量',
-        lead: '铅板，阻挡所有光',
+        lead: '铅板，阻挡所有光（含 γ 射线）',
         attack_tower: '进攻塔，可占领切换发射视角',
-        beacon: '信标，可见光激活，高能量夺取，占满所有信标可获胜',
+        beacon: '信标，可见光、紫外光或 γ 射线达标可占领，敌方同能量即可夺取',
       },
       winConditions: {
         captureAllBeacons: state.winConditions.captureAllBeacons,
         destroyEnemyMainTower: state.winConditions.destroyEnemyMainTower,
-        description: '占据地图上所有信标，或摧毁对方主光塔即可获胜',
+        description: victoryDescription,
       },
     };
 
@@ -3068,6 +3303,7 @@
   }
 
   init();
+  blankMap = mapSnapshot();
 })();
 </script>
 </body>

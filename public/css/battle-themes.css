@@ -1,0 +1,339 @@
+/* Shared visual language for the battle controls, including simulation mode. */
+#gameScreen, .tutorial-overlay {
+  --desk: var(--ui-bg);
+  --tool: var(--ui-paper);
+  --tool-rule: var(--ui-rule);
+  --corner: 3px;
+  --action: var(--ui-accent);
+  --action-ink: var(--ui-on-accent);
+  --sim-bg: var(--ui-paper);
+  --sim-panel: var(--desk);
+  --sim-border: var(--ui-rule);
+  --sim-text: var(--ui-ink);
+  --sim-muted: var(--ui-sub);
+  --sim-accent: var(--ui-accent);
+  --sim-accent-soft: var(--ui-soft);
+  color: var(--ui-ink);
+  font-family: var(--ui-font);
+}
+
+:root:is([data-theme="book"], [data-theme="chalk"]) :is(#gameScreen, .tutorial-overlay) {
+  --desk: var(--ui-paper);
+  --tool: transparent;
+  --tool-rule: transparent;
+  --corner: 0px;
+}
+
+:root[data-theme="chalk"] :is(#gameScreen, .tutorial-overlay) {
+  --action: var(--ui-paper);
+  --action-ink: var(--ui-accent);
+  --corner: 2px 4px 2px 3px;
+}
+
+.game-layout {
+  --deck: var(--desk);
+  --line: var(--ui-rule);
+  --signal: var(--ui-accent);
+  background: var(--ui-paper);
+}
+
+#gameScreen :is(.game-top-bar, .game-hud, .game-sidebar, .tool-tabs) {
+  color: var(--ui-ink);
+  border-color: var(--ui-rule);
+  background: var(--desk);
+}
+#gameScreen :is(.canvas-wrap, .game-top-bar) { background: var(--ui-paper); }
+#gameScreen :is(button, input, select), .tutorial-overlay button { font-family: inherit; }
+#gameScreen :is(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--ui-accent);
+}
+
+/* The two scrolling lists yield space to the theme control on narrow screens. */
+.game-top-bar {
+  align-items: center;
+  padding-block: 6px;
+  overflow: hidden;
+}
+.game-top-bar .top-bar-section {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.game-top-bar .top-bar-beacons { max-width: 32%; }
+.game-top-bar > [data-theme-picker] { margin-inline-start: auto; flex: none; }
+.game-top-bar :is(.status-players, .status-beacons) {
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 0;
+}
+.game-top-bar .top-bar-label { font-size: 11px; letter-spacing: .03em; }
+.game-top-bar :is(.player-status-card, .beacon-status-chip) {
+  min-width: 0;
+  flex: none;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 3px 12px;
+}
+.game-top-bar :is(.player-status-card, .beacon-status-chip) + * {
+  border-inline-start: 1px solid var(--ui-rule);
+}
+.game-top-bar .player-status-dot { display: none; }
+.game-top-bar .player-status-color {
+  background: currentColor;
+  border: 0;
+  border-radius: 0;
+  height: 26px;
+  width: 3px;
+  font-size: 0;
+}
+.game-top-bar .player-status-meta { font-size: 11px; }
+.game-top-bar .player-hp-bar { background: var(--ui-rule); height: 3px; }
+.game-top-bar .player-hp-fill { mask-image: none; }
+.game-top-bar .is-local .player-status-name { color: var(--ui-accent); }
+/* The dot and slider already display arbitrary player and wavelength colors. */
+.beacon-status-chip span:last-child, #visibleEnergyVal, #mobileVisibleEnergyVal {
+  color: var(--ui-ink) !important;
+}
+
+#gameScreen .hud-item { color: var(--ui-sub); }
+#gameScreen .hud-item strong { color: var(--ui-ink); font-family: var(--ui-mono); }
+#gameScreen #hudEnergy { color: var(--ui-accent); }
+#gameScreen .physics-mode-badge {
+  border: 0;
+  border-inline-start: 1px solid var(--ui-rule);
+  background: none;
+  border-radius: 0;
+  padding: 0 0 0 12px;
+  font-size: inherit;
+  font-weight: 400;
+}
+#gameScreen .hud-item .hud-glyph, #gameScreen .btn.fire .hud-glyph { display: none; }
+#gameScreen .hud-left { flex-wrap: wrap; }
+#gameScreen .hud-right { margin-left: auto; }
+
+/* Tools read like labelled instruments, not a collection of status cards. */
+#gameScreen .sidebar-block h3 {
+  font: 600 14px/1.3 var(--ui-heading);
+  color: var(--ui-ink);
+  letter-spacing: .02em;
+}
+.game-sidebar .sidebar-block h3::after,
+.game-sidebar .sidebar-block h3 span { display: none; }
+#gameScreen :is(.band-btn, .build-btn, .tower-list-btn, .btn, .mobile-visible-step),
+.tutorial-overlay .btn {
+  background: var(--tool);
+  border: 1px solid var(--tool-rule);
+  border-radius: var(--corner);
+  color: var(--ui-ink);
+  box-shadow: none;
+  filter: none;
+}
+#gameScreen :is(.band-btn, .build-btn) {
+  grid-template-columns: 18px minmax(0, 1fr);
+  font-size: 13px;
+}
+#gameScreen :is(.band-btn, .build-btn) .hud-glyph { color: currentColor; filter: none; }
+#gameScreen :is(.cost, .coords, .band-btn kbd, .fire-btn-label + kbd) {
+  color: var(--ui-sub);
+  font: 11px/1.2 var(--ui-mono);
+  border: 0;
+  padding: 0;
+}
+#gameScreen .band-btn kbd { right: 6px; top: 6px; }
+#gameScreen :is(.hint, .tower-list-empty, .slider-row label, .sim-unit, .sim-check) {
+  font-size: 12px;
+  color: var(--ui-sub);
+}
+#gameScreen .sim-check { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; }
+#gameScreen .sidebar-block:last-child { border-bottom: none; }
+#gameScreen :is(.info-panel, .sim-panel),
+#gameScreen #radioPanel {
+  background: transparent;
+  border-radius: 0;
+  border: 0;
+  padding: 2px 0;
+  font-size: 12px;
+}
+#gameScreen :is(.info-panel-title, .sim-panel-title, .sim-panel-head strong) {
+  color: var(--ui-ink);
+  font-family: var(--ui-heading);
+}
+#gameScreen :is(.info-panel-body, .radio-opt) { color: var(--ui-ink); }
+#gameScreen :is(#radioPanel, .mobile-radio-bar) input:is([type="text"], [type="number"]) {
+  background: var(--ui-paper);
+  border: 1px solid var(--ui-rule);
+  color: var(--ui-ink);
+  border-radius: var(--corner);
+}
+#gameScreen :is(.visible-slider-rail, .mobile-visible-rail) { background: var(--ui-rule); }
+#gameScreen .mobile-visible-thumb { box-shadow: none !important; }
+#gameScreen .mobile-visible-step.active { background: var(--ui-soft); color: var(--ui-ink); }
+#gameScreen .tool-tabs button[aria-pressed="true"] { color: var(--ui-accent); }
+
+#gameScreen :is(.btn, .band-btn, .build-btn, .tower-list-btn, .touch-btn, .aim-snap-btn, .aim-nudge-btn):enabled:is(:hover, :active),
+.tutorial-overlay button:enabled:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+  background: var(--ui-soft);
+}
+#gameScreen :is(.band-btn, .build-btn, .tower-list-btn, .aim-snap-btn).active,
+#gameScreen #btnRelocateMain.active {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+  background: var(--ui-soft);
+}
+#gameScreen #btnReturnLobby {
+  color: var(--ui-ink);
+  background: var(--tool);
+  border-color: var(--tool-rule);
+}
+#gameScreen #btnReturnLobby:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
+#gameScreen #btnSurrender { color: var(--danger); }
+
+#gameScreen :is(.fire-btn-wrap, .mobile-fire-wrap, .fire-cd-overlay) { border-radius: var(--corner); }
+#gameScreen :is(.btn.fire, .touch-fire, .btn.primary):enabled, .tutorial-overlay .btn.primary {
+  border: 1px solid var(--ui-accent);
+  background: var(--action);
+  color: var(--action-ink);
+  box-shadow: none;
+  font-weight: 600;
+  filter: none;
+}
+#gameScreen :is(.btn.fire, .touch-fire, .btn.primary):enabled:hover,
+.tutorial-overlay .btn.primary:enabled:hover {
+  color: var(--action-ink);
+  background: color-mix(in srgb, var(--action) 87%, var(--ui-ink));
+}
+#gameScreen .btn.fire kbd { color: inherit; padding-inline-start: 4px; }
+#gameScreen :is(.btn.fire, .touch-fire):disabled {
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-rule);
+}
+#gameScreen .fire-cd-overlay { background: color-mix(in srgb, var(--ui-ink) 10%, transparent); }
+#gameScreen .btn.fire:disabled kbd { display: none; }
+
+/* A plain protractor: scale marks, pivot, pointer, no illuminated bezel. */
+#gameScreen .aim-dial-ring {
+  border: 1px solid var(--ui-sub);
+  background:
+    radial-gradient(circle closest-side, var(--ui-paper) 90%, transparent 92%),
+    repeating-conic-gradient(var(--ui-sub) 0 1deg, transparent 1deg 15deg),
+    var(--ui-paper);
+  box-shadow: none;
+}
+#gameScreen .aim-dial-ring::before { width: 5px; height: 5px; background: var(--ui-ink); box-shadow: none; }
+#gameScreen .aim-dial.is-aiming .aim-dial-ring { border-color: var(--ui-accent); }
+#gameScreen .aim-dial-indicator span { border-bottom-color: var(--ui-accent); filter: none; }
+#gameScreen .aim-dial-hint { color: var(--ui-sub); }
+#gameScreen .aim-dial-stack { gap: 26px; }
+#gameScreen .aim-dial-stack .aim-dial-hint {
+  top: calc(100% + var(--dial-inset) + 5px);
+  bottom: auto;
+  width: max-content;
+  padding-inline: 5px;
+  background: var(--ui-paper);
+  font-size: 11px;
+  line-height: 17px;
+}
+#gameScreen .aim-dial-stack .aim-dial-indicator span { top: 18px; }
+/* AimDial positions a 22px button. Keep the same center for larger targets. */
+#gameScreen .aim-snap-btn {
+  translate: calc(11px - 50%) calc(11px - 50%);
+  display: grid;
+  place-items: center;
+}
+#gameScreen .aim-snap-btn span { line-height: 1; }
+#gameScreen :is(.aim-snap-btn, .aim-nudge-btn, .touch-btn) {
+  color: var(--ui-ink);
+  background: var(--ui-paper);
+  border: 1px solid var(--ui-rule);
+  border-radius: var(--corner);
+  box-shadow: none;
+}
+
+/* Instruction, radio reports and outcomes. */
+#gameScreen .overlay {
+  background: color-mix(in srgb, var(--ui-paper) 70%, transparent);
+  backdrop-filter: none;
+}
+#gameScreen :is(.overlay-box, .match-notice, .radio-radar), .tutorial-card {
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-sub);
+  border-radius: var(--corner);
+  box-shadow: none;
+  animation: none;
+}
+#gameScreen .overlay-box h2, .tutorial-title { font-family: var(--ui-heading); }
+#gameScreen .overlay-box .hud-glyph { width: 36px; height: 36px; color: var(--ui-accent); filter: none; }
+#gameScreen .radio-radar.is-ping, #gameScreen .match-notice { border-color: var(--ui-accent); }
+.tutorial-overlay .tutorial-spotlight {
+  border: 2px dashed var(--ui-accent);
+  border-radius: var(--corner);
+  box-shadow: none;
+}
+.tutorial-card { border-top: 2px solid var(--ui-accent); }
+.tutorial-step-label { font-family: var(--ui-mono); }
+.tutorial-badge { color: var(--ui-sub); letter-spacing: .02em; }
+.tutorial-body { color: var(--ui-ink); }
+
+/* Print and slate keep the same controls but use rules and typography for grouping. */
+[data-theme="book"] #gameScreen :is(.game-top-bar, .game-hud) { border-bottom-color: var(--ui-ink); }
+[data-theme="book"] #gameScreen .sidebar-block h3 span {
+  display: inline; order: -1; font: italic 14px var(--ui-heading); color: var(--ui-accent);
+}
+[data-theme="book"] #gameScreen :is(.band-btn, .build-btn, .tower-list-btn):not(.active) {
+  border-bottom-color: var(--ui-rule);
+}
+[data-theme="chalk"] #gameScreen .sidebar-block { border-bottom-style: dashed; }
+[data-theme="chalk"] #gameScreen :is(.band-btn, .build-btn, .tower-list-btn).active {
+  background: transparent;
+  border-color: transparent;
+  border-bottom: 2px solid var(--ui-accent);
+}
+[data-theme="chalk"] #gameScreen :is(.btn.fire, .touch-fire):enabled,
+[data-theme="chalk"] .tutorial-card .btn.primary {
+  border-width: 2px;
+}
+
+@media (min-width: 769px) and (min-height: 501px) {
+  #gameScreen .sidebar-block h3 { margin-bottom: 10px; }
+  #gameScreen .game-hud .btn { font-size: 13px; }
+  #gameScreen .btn.fire { min-height: 42px; font-size: 15px; }
+  #gameScreen .aim-nudge-btn { min-height: 28px; }
+  [data-theme="book"] #gameScreen .sidebar-block h3, [data-theme="chalk"] #gameScreen .sidebar-block h3 {
+    font-size: 16px;
+  }
+}
+@media (max-width: 768px), (max-height: 500px), (hover: none) and (pointer: coarse) {
+  .game-top-bar { padding-block: 4px; gap: 5px; }
+  .game-top-bar .player-status-card { padding: 2px 6px; }
+  .game-top-bar .player-hp-bar { display: none; }
+  .game-top-bar .player-status-name { max-width: 78px; }
+  .game-top-bar .player-status-meta { gap: 4px; font-size: 10px; }
+  .game-top-bar .top-bar-beacons { max-width: 22%; }
+  #gameScreen :is(.band-btn, .build-btn) { font-size: 12px; grid-template-columns: 16px minmax(0, 1fr); }
+  #gameScreen .hint { font-size: 11px; }
+  #gameScreen .game-hud { align-items: center; }
+  #gameScreen .physics-mode-badge { padding-left: 0; border: 0; }
+  #gameScreen .tool-tabs { font-weight: 600; }
+  #gameScreen .tool-tabs button { padding: 0 2px; }
+  #gameScreen .aim-dial-stack .aim-dial { width: 132px; height: 132px; }
+  #gameScreen .aim-dial-stack .aim-dial-indicator span { top: 23px; }
+  .tutorial-actions { flex-wrap: wrap; }
+}
+@media (min-width: 541px) and (max-height: 500px),
+       (min-width: 541px) and (max-width: 768px) and (orientation: landscape) {
+  .tutorial-card { right: 112px; }
+}
+@media (max-width: 540px) {
+  #gameScreen .radio-radar { order: 1; max-width: 100%; padding: 3px 6px; }
+  #gameScreen .hud-right { flex-shrink: 0; }
+  #gameScreen .hud-right .btn { white-space: nowrap; }
+  #gameScreen .top-bar-beacons .beacon-status-chip { padding-inline: 5px; }
+  .tutorial-card { left: 6px; transform: none; width: calc(100vw - 118px); }
+  .tutorial-actions .btn { padding-inline: 8px; }
+}

@@ -36,6 +36,12 @@ export function packRayForSync(ray) {
     bandId: ray.bandId,
     energy: ray.energy,
     expireAt: ray.expireAt,
+    impacts: ray.impacts ?? (ray.hits || [])
+      .filter(hit => hit.key && (hit.damage > 0 || hit.blocked))
+      .map(({ key, damage, crit, blocked }) => {
+        const [x, y] = key.split(',').map(Number);
+        return { x, y, damage, crit, blocked };
+      }),
   };
   if (ray.simulation) {
     return {

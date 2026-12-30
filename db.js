@@ -17,7 +17,9 @@ function loadStore() {
 
 function saveStore(store) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
+  const tempPath = STORE_PATH + '.tmp';
+  fs.writeFileSync(tempPath, JSON.stringify(store, null, 2), 'utf8');
+  fs.renameSync(tempPath, STORE_PATH);
 }
 
 let store = null;
@@ -111,8 +113,28 @@ function listUsers() {
 }
 
 function computeRankDelta(winnerRating, loserRating) {
-  const diff = Number(loserRating) - Number(winnerRating);
-  return Math.floor(diff / 4 + 10);
+  const upsetProbability = 1 / (1 + 10 ** ((winnerRating - loserRating) / 400));
+  return Math.max(1, Math.round(20 * upsetProbability));
+}
+
+function settleRankedMatch(winnerId, loserId, coins) {
+  const winner = findUserById(winnerId);
+  const loser = findUserById(loserId);
+  if (!winner || !loser || winner === loser) throw new Error('Invalid ranked participants');
+
+  const beforeWin = winner.rating ?? INITIAL_RATING;
+  const beforeLoss = loser.rating ?? INITIAL_RATING;
+  const delta = computeRankDelta(beforeWin, beforeLoss);
+  const won = { ...winner, rating: beforeWin + delta, coins: (winner.coins ?? 0) + coins };
+  const lost = { ...loser, rating: Math.max(0, beforeLoss - delta) };
+  // Persist both changes together; a failed write can be retried without awarding twice.
+  const next = { ...store, users: store.users.map(u => u === winner ? won : u === loser ? lost : u) };
+  saveStore(next);
+  store = next;
+  return [
+    { user: sanitizeUser(won), win: true, ratingDelta: delta, coinsDelta: coins },
+    { user: sanitizeUser(lost), win: false, ratingDelta: lost.rating - beforeLoss, coinsDelta: 0 },
+  ];
 }
 
 module.exports = {
@@ -125,4 +147,5 @@ module.exports = {
   listUsers,
   sanitizeUser,
   computeRankDelta,
+  settleRankedMatch,
 };

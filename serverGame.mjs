@@ -155,6 +155,7 @@ export function handleRoomAction(room, playerIndex, action) {
   if (!room.gameLogic || !room.gameStarted) {
     return { ok: false, error: '对局未开始' };
   }
+  if (room.gameLogic.winner != null) return { ok: false, error: '对局已结束' };
   if (room.paused || room.gameLogic.paused) {
     return { ok: false, error: '游戏已暂停' };
   }
@@ -170,7 +171,7 @@ export function handleRoomAction(room, playerIndex, action) {
   if (result?.ok !== false && action.type !== 'rotateSync') {
     markRoomDirty(room);
   }
-  return result?.ok === false ? result : { ok: true, rotationOnly: action.type === 'rotateSync' };
+  return { ok: true, ...result, rotationOnly: action.type === 'rotateSync' };
 }
 
 export function broadcastPlayerRotation(io, roomCode, room, fromPlayerIndex) {
@@ -207,12 +208,15 @@ export function tickRooms(rooms, io, onReturnLobby) {
 
   for (const [code, room] of rooms) {
     if (!room.gameStarted || !room.gameLogic) continue;
+    if (room.isRanked && room.players.every(p => p.disconnected)) continue;
 
     if (room.paused || room.gameLogic.winner != null) {
       broadcastClock(io, code, room);
-      if (room.gameLogic.winner != null && !room._returnLobbyScheduled) {
+      if (!room.isRanked && room.gameLogic.winner != null && !room._returnLobbyScheduled) {
         room._returnLobbyScheduled = true;
+        const finishedGame = room.gameLogic;
         setTimeout(() => {
+          if (rooms.get(code) !== room || room.gameLogic !== finishedGame) return;
           room.gameStarted = false;
           room.paused = false;
           stopRoomGame(room);
@@ -231,15 +235,15 @@ export function tickRooms(rooms, io, onReturnLobby) {
     room._lastTickMs = now;
     room._simAccumulator = (room._simAccumulator ?? 0) + frameDt;
 
-    while (room._simAccumulator >= FIXED_DT) {
-      room.gameLogic.tick(FIXED_DT);
+    while (room._simAccumulator >= FIXED_DT && room.gameLogic.winner == null) {
+      if (room.gameLogic.tick(FIXED_DT)) room.dirty = true;
       room._simAccumulator -= FIXED_DT;
     }
 
     broadcastClock(io, code, room);
 
     const sinceFull = now - (room.lastFullBroadcastMs ?? 0);
-    if (room.dirty || sinceFull >= FULL_STATE_INTERVAL_MS) {
+    if (room.gameLogic.winner != null || room.dirty || sinceFull >= FULL_STATE_INTERVAL_MS) {
       broadcastFullState(io, code, room);
     }
   }

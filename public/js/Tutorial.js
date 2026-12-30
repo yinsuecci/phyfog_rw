@@ -2,38 +2,41 @@
  * Tutorial.js — 引导式新手教程
  */
 import { shortestAngleDiff } from './AimDial.js';
+import { BANDS, BUILD_COSTS } from './constants.js';
 
 export const TUTORIAL_STEPS = [
   {
     title: '欢迎来到 PhyFog',
-    body: '你操控 P1（蓝色主光塔）。友军 P2（绿色）在侧翼协同；敌方 P3（红色）在对岸。本教程将介绍五种波段与各类光学建筑。',
+    body: '你是蓝色主光塔 P1。先联络绿色友军 P2，再从迷雾中找出红方 P3。你将用到五种电磁波、声波和四种建筑。',
     advance: 'manual',
   },
   {
     title: '界面与瞄准',
-    body: '左侧选择波段与建设；中间为战场（战争迷雾内才可操作）；右下角圆盘可精确瞄准。← → 键也可旋转炮塔。',
+    body: '点击瞄准盘箭头可快速转向，长按圆盘可精调。教程会预选波段和方向，点击「发射」或按空格开火。只有当前视野内的空格可建设。',
     highlight: '.game-sidebar',
     advance: 'manual',
   },
   {
     title: '无线电',
-    body: '无线电几乎无消耗，能穿透大多数障碍，用于向友军 P2 传递消息或能量。请选中「无线电」并向 P2 方向发射一次。',
+    body: '向右上方（315°）的绿色 P2 发射无线电。友军收到信号后可共享你已探索的地图，还能接收消息或能量。',
     highlight: '#bandButtons',
     advance: 'bandFire',
     bandId: 'radio',
     selectBand: 'radio',
+    aimAngle: 315,
   },
   {
     title: '红外线',
-    body: '红外线较窄，命中格子会扩大你的视野，适合侦察。选中「红外线」并向地图中央发射一次。',
+    body: '向正右方（0°）发射红外线，探出迷雾中的信标。红外线会短暂照亮沿途区域，侦察结束后地形仍会保留。',
     highlight: '#bandButtons',
     advance: 'bandFire',
     bandId: 'infrared',
     selectBand: 'infrared',
+    aimAngle: 0,
   },
   {
     title: '可见光 · 调整能量',
-    body: '可见光伤害与颜色随能量 1–10J 变化（低→红，高→蓝紫）。请将能量调到 8J 或以上（侧栏滑条或手机底部条）。',
+    body: '可见光能量越高，伤害越大，颜色也会改变。把能量调到 8 J 或以上，准备攻击上方的练习墙。',
     highlight: '#visibleSlider',
     advance: 'visibleEnergy',
     minEnergy: 8,
@@ -41,69 +44,84 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: '可见光 · 发射',
-    body: '用当前可见光向右侧靶墙或信标方向试射，观察光带颜色与伤害。',
+    body: '向正上方（270°）的练习墙发射至少 8 J 的可见光。命中后观察墙体还剩多少生命。',
     highlight: '#btnFire',
     advance: 'bandFire',
     bandId: 'visible',
     selectBand: 'visible',
+    aimAngle: 270,
+    targetKey: '6,6',
   },
   {
     title: '紫外光',
-    body: '紫外光带宽大、单发成本高，适合直线高伤。选中「紫外光」并发射一次。',
+    body: '向正上方（270°）发射紫外光，击碎练习墙。它消耗 20 J，基础伤害为 30。要用镜片引导紫外光，记得先给镜片镀膜。',
     highlight: '#bandButtons',
-    advance: 'bandFire',
-    bandId: 'ultraviolet',
+    advance: 'destroy',
+    targetKey: '6,6',
     selectBand: 'ultraviolet',
+    aimAngle: 270,
+  },
+  {
+    title: '声波 · 破坏镜片',
+    body: '向正左方（180°）的镜片发射声波，等波纹抵达。声波只能从主光塔发出，能震碎沿途的第一块镜片，但不能穿墙。',
+    highlight: '#bandButtons',
+    advance: 'destroy',
+    targetKey: '2,10',
+    selectBand: 'sound',
+    aimAngle: 180,
   },
   {
     title: '平面镜',
-    body: '平面镜反射除 γ 射线外的所有光。侧栏选「平面镜」，用右下角橙色圆盘定方向，在空格子放置。',
+    body: '已选平面镜。用圆盘调整镜面朝向，再点主塔左侧的空格放置。镜子能改变光路，请留出正右方的射击通道。',
     highlight: '.sidebar-build',
     advance: 'build',
     buildType: 'mirror',
   },
   {
     title: '透镜',
-    body: '透镜不改变 γ 射线，但可使其它波段在焦点格获得 2 倍伤害。放置一枚透镜（可调焦距滑条）。',
+    body: '已选透镜。调整焦距后点主塔左侧的空格放置。可见光穿过透镜并命中焦圈上的目标时，伤害翻倍。',
     highlight: '.sidebar-build',
     advance: 'build',
     buildType: 'lens',
   },
   {
     title: '太阳能板',
-    body: '太阳能板被光线首次照射后归属该玩家，并周期性产出能量。在视野内放置一块太阳能板。',
+    body: '已选太阳能板。点左侧空格放置，它会定期为你补充能量。地图上无主的太阳能板则要靠光线照射来占领。',
     highlight: '.sidebar-build',
     advance: 'build',
     buildType: 'solar',
   },
   {
     title: '进攻塔',
-    body: '进攻塔可建设或占领，切换后从该塔瞄准发射。投入能量建设一座进攻塔（HP 为投入一半）。',
+    body: '已选进攻塔。投入至少 20 J，点左侧空格建造，生命值为投入的一半。部署完成后可切换火力位置。',
     highlight: '.sidebar-build',
     advance: 'build',
     buildType: 'attack_tower',
   },
   {
     title: '信标',
-    body: '信标需用可见光激活：照射能量 ≥ 阈值即占领。用 ≥8J 可见光照射地图上的信标（📡）直至点亮为你的颜色。',
+    body: '向正右方（0°）发射至少 8 J 的可见光，占领刚才发现的信标。信标提供持续视野，注意它后面的墙和敌塔。',
     highlight: '#gameCanvas',
     advance: 'beacon',
     selectBand: 'visible',
+    aimAngle: 0,
   },
   {
     title: 'γ 射线',
-    body: 'γ 射线穿透一切；对生命值 ≤ 一半的目标直接处决，否则造成一半最大生命伤害。选中「γ射线」准备进攻。',
+    body: 'γ 射线能穿过普通墙，但会被铅板完全挡住。命中造成目标最大生命一半的伤害，半血及以下直接摧毁。只能由主塔发射。',
     highlight: '#bandButtons',
     advance: 'manual',
     selectBand: 'gamma',
+    aimAngle: 0,
   },
   {
     title: '消灭敌军 P3',
-    body: '瞄准红色 P3 主光塔发射 γ 射线。可能需要 1–2 发。击毁 P3 即完成战斗教学。',
+    body: '瞄准正右方（0°），点击发射后等待 2 秒蓄力。第一发穿墙削减 P3 一半生命，冷却后再发一束摧毁它。',
     highlight: '#aimDial',
     advance: 'enemyDead',
     enemyIndex: 2,
     selectBand: 'gamma',
+    aimAngle: 0,
   },
   {
     title: '教程完成',
@@ -125,8 +143,7 @@ export class Tutorial {
     this._active = false;
     this._startAngle = 0;
     this._rotateBaselineSet = false;
-    this._firesByBand = {};
-    this._builds = new Set();
+    this._stepDone = false;
 
     this.spotlight = overlayEl?.querySelector('#tutorialSpotlight');
     this.stepLabel = overlayEl?.querySelector('#tutorialStepLabel');
@@ -137,10 +154,11 @@ export class Tutorial {
 
     this.nextBtn?.addEventListener('click', () => this.tryAdvance());
     this.skipBtn?.addEventListener('click', () => this.exit());
-    window.addEventListener('resize', () => {
-      const step = this.steps[this.idx];
-      if (step) this._positionSpotlight(step.highlight);
-    });
+    if (this.spotlight) {
+      window.addEventListener('resize', () => {
+        if (this._active) this._positionSpotlight(this.steps[this.idx]?.highlight);
+      });
+    }
   }
 
   get active() {
@@ -151,8 +169,6 @@ export class Tutorial {
     this._active = true;
     this.idx = 0;
     this._rotateBaselineSet = false;
-    this._firesByBand = {};
-    this._builds = new Set();
     this.overlayEl?.classList.remove('hidden');
     this._showStep(0);
   }
@@ -163,20 +179,39 @@ export class Tutorial {
     this.onExit?.();
   }
 
-  onGameAction(action, ctx) {
-    if (!this._active) return;
+  actionError(action) {
+    if (!this._active) return null;
+    const step = this.steps[this.idx];
+    if (action.type === 'relocateMain' || action.type === 'surrenderVote') {
+      return '教程中请保持主塔位置；可随时点击「跳过教程」退出';
+    }
+    if (action.type === 'switchTower' && action.towerType !== 'main') {
+      return '教学射击请使用主光塔';
+    }
+    if (action.type !== 'build' && action.type !== 'shoot') return null;
+    if (this._stepDone) return '请点击「下一步」继续';
+    if (step.advance === 'build') {
+      if (action.type !== 'build' || action.buildType !== step.buildType) {
+        return `请先放置${BUILD_COSTS[step.buildType].label}`;
+      }
+      const main = this.getGame().players[0];
+      if (action.y === main.towerY && action.x > main.towerX) {
+        return '请留出通往信标的光路，改放在主塔左侧';
+      }
+      return null;
+    }
+    if (step.advance === 'visibleEnergy') return '请先将可见光能量调到 8 J 或以上';
+    if (step.selectBand && (action.type !== 'shoot' || action.bandId !== step.selectBand)) {
+      return `本步请使用${BANDS[step.selectBand].label}`;
+    }
+    if (action.bandId === 'visible' && action.bandEnergy < 8) return '请将可见光能量调到 8 J 或以上';
+    return null;
+  }
+
+  onGameAction(action, ctx, result) {
+    if (!this._active || result?.ok === false) return;
     const game = this.getGame?.();
-    if (!game) return;
-
-    if (action.type === 'shoot' && ctx?.selectedBand) {
-      const id = ctx.selectedBand;
-      this._firesByBand[id] = (this._firesByBand[id] || 0) + 1;
-    }
-    if (action.type === 'build' && action.buildType) {
-      this._builds.add(action.buildType);
-    }
-
-    this._checkStep(game, ctx);
+    if (game) this._checkStep(game, ctx, action, result);
   }
 
   onRotate(ctx) {
@@ -198,9 +233,9 @@ export class Tutorial {
     this._checkStep(game, ctx);
   }
 
-  _checkStep(game, ctx) {
+  _checkStep(game, ctx, action, result) {
     const step = this.steps[this.idx];
-    if (!step) return;
+    if (!step || this._stepDone) return;
 
     let done = false;
 
@@ -210,14 +245,27 @@ export class Tutorial {
         done = Math.abs(shortestAngleDiff(this._startAngle, angle)) >= (step.minRotateDelta ?? 10);
         break;
       }
-      case 'bandFire':
-        done = (this._firesByBand[step.bandId] || 0) >= 1;
+      case 'bandFire': {
+        if (action?.type !== 'shoot' || action.bandId !== step.bandId) break;
+        if (step.bandId === 'radio') {
+          done = result?.radioSent?.allyIdx === 1;
+        } else if (step.bandId === 'infrared') {
+          done = game.beacons.some((b) => game.isExplored(0, b.x, b.y));
+        } else if (step.targetKey) {
+          const target = game.cells[step.targetKey];
+          done = !target || target.hp < target.maxHp;
+        }
+        if (!done && this.bodyEl) this.bodyEl.textContent = `未命中，请重试。${step.body}`;
+        break;
+      }
+      case 'destroy':
+        done = !game.cells[step.targetKey];
         break;
       case 'visibleEnergy':
         done = (ctx?.visibleEnergy ?? 0) >= (step.minEnergy ?? 8);
         break;
       case 'build':
-        done = this._builds.has(step.buildType);
+        done = action?.type === 'build' && action.buildType === step.buildType;
         break;
       case 'beacon':
         done = game.beacons?.some((b) => b.owner === 0) ?? false;
@@ -243,7 +291,7 @@ export class Tutorial {
       return;
     }
 
-    if (step.advance !== 'manual' && this.nextBtn?.disabled) return;
+    if (!this._stepDone) return;
 
     if (this.idx >= this.steps.length - 1) {
       this.exit();
@@ -258,7 +306,6 @@ export class Tutorial {
   _showStep(i) {
     const step = this.steps[i];
     if (!step) return;
-    const ctx = this.getCtx?.() || {};
 
     if (this.stepLabel) {
       this.stepLabel.textContent = `${i + 1} / ${this.steps.length}`;
@@ -275,11 +322,12 @@ export class Tutorial {
     this.onStepChange?.(step);
 
     const game = this.getGame?.();
-    if (game) this._checkStep(game, ctx);
-    requestAnimationFrame(() => this._positionSpotlight(step.highlight));
+    if (game) this._checkStep(game, this.getCtx?.() || {});
+    if (this.spotlight) requestAnimationFrame(() => this._positionSpotlight(step.highlight));
   }
 
   _setNextEnabled(enabled) {
+    this._stepDone = enabled;
     if (!this.nextBtn) return;
     this.nextBtn.disabled = !enabled;
     this.nextBtn.classList.toggle('disabled', !enabled);
@@ -293,7 +341,9 @@ export class Tutorial {
       return;
     }
 
-    const el = document.querySelector(selector);
+    const mobile = { '#btnFire': '#btnFireTouch', '#visibleSlider': '#mobileVisibleBar' }[selector];
+    const mobileEl = mobile && document.querySelector(mobile);
+    const el = mobileEl?.offsetWidth ? mobileEl : document.querySelector(selector);
     const r = el?.getBoundingClientRect();
     if (!el || el.classList.contains('hidden') || !r?.width) {
       this.spotlight.classList.add('hidden');

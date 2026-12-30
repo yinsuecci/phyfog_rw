@@ -1,0 +1,66 @@
+:root {
+  --ui-bg: #f4f5f6;
+  --ui-paper: #fff;
+  --ui-ink: #16191d;
+  --ui-sub: #525c68;
+  --ui-rule: #c7cdd4;
+  --ui-accent: #164ed0;
+  --ui-soft: #e5edfc;
+  --ui-on-accent: #fff;
+  --ui-font: 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  --ui-heading: var(--ui-font);
+  --ui-mono: 'Cascadia Mono', Consolas, monospace;
+  --ui-danger: #ae271b;
+  --ui-good: #176348;
+  color-scheme: light;
+}
+:root[data-theme="book"] {
+  --ui-bg: #f6efdd;
+  --ui-paper: #fbf6e8;
+  --ui-ink: #221e19;
+  --ui-sub: #655d51;
+  --ui-rule: #beb39d;
+  --ui-accent: #b22f22;
+  --ui-soft: #f2e2cc;
+  --ui-font: Georgia, 'Noto Serif CJK SC', 'Songti SC', SimSun, serif;
+  --ui-heading: 'Times New Roman', 'Songti SC', 'Noto Serif CJK SC', SimSun, serif;
+  --ui-mono: Georgia, 'Times New Roman', 'Songti SC', SimSun, serif;
+  --ui-danger: #962012;
+  --ui-good: #30634c;
+}
+:root[data-theme="chalk"] {
+  --ui-bg: #12372e;
+  --ui-paper: #183f34;
+  --ui-ink: #fbfbec;
+  --ui-sub: #ccdbce;
+  --ui-rule: #68887a;
+  --ui-accent: #ffe183;
+  --ui-soft: #325447;
+  --ui-on-accent: #14372d;
+  --ui-font: 'Segoe Print', 'Kaiti SC', KaiTi, 'STKaiti', 'Microsoft YaHei', sans-serif;
+  --ui-heading: var(--ui-font);
+  --ui-mono: 'Segoe Print', 'Kaiti SC', KaiTi, 'STKaiti', sans-serif;
+  --ui-danger: #ffb4a4;
+  --ui-good: #c3e9b3;
+  color-scheme: dark;
+}
+select[data-theme-picker] {
+  font: 14px/1.3 var(--ui-font);
+  color: var(--ui-ink);
+  background: var(--ui-paper);
+  border: 1px solid var(--ui-rule);
+  border-radius: 3px;
+  height: 34px;
+  padding: 0 7px;
+  width: auto;
+  max-width: 100%;
+  flex: none;
+  cursor: pointer;
+}
+select[data-theme-picker]:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  select[data-theme-picker] { font-size: 13px; padding: 0 3px; }
+}

@@ -1,7 +1,7 @@
 /**
  * MapRenderer.js — 相机锁定控制塔、战争迷雾、光束渲染
  */
-import { BANDS, visibleColor, normalizeAngle } from './constants.js';
+import { BANDS, CLASSIC_RULES, visibleColor, normalizeAngle } from './constants.js';
 import { fogTowerLevel, fogTowerRadius, cellInFogRadius } from './fogTowerUtils.js';
 import {
   getRegionIndexAtCell, mediumDistributionActive, MEDIUM_REGION_COLORS,
@@ -10,9 +10,40 @@ import { getMirrorSegment } from './mirrorUtils.js';
 import { soundWavePolyline, SOUND_WAVE_PHASE_SPEED } from './soundWave.js';
 import { computeFocalFromDrag, getFocalPoints } from './simulationOptics.js';
 
+const PALETTES = {
+  lab: {
+    paper: '#ffffff', outside: '#f4f6f8', ink: '#161d26', note: '#465563', grid: '#dce5ec',
+    guide: '#bfceda', border: '#778693', fog: '#c7d0d9', memory: '#e7edf2', lead: '#aeb3b9',
+    wall: '#dbe0e6', ray: '#164ed0', warm: '#a23e0b', radio: '#057365', alert: '#b22423',
+    shade: 'rgba(22,78,208,.09)', font: 'Consolas, monospace',
+  },
+  book: {
+    paper: '#fbf6e8', outside: '#eae3d3', ink: '#27221e', note: '#625945', grid: '#d2cbbb',
+    guide: '#bbb4a5', border: '#898275', fog: '#c9c1b1', memory: '#e9e2ce', lead: '#fbf6e8',
+    wall: '#ddd2b7', ray: '#b22f22', warm: '#a05210', radio: '#1b675d', alert: '#a12e25',
+    shade: 'rgba(178,47,34,.08)', font: '"Times New Roman", "SimSun", serif',
+  },
+  chalk: {
+    paper: '#183f34', outside: '#11322a', ink: '#f4f3e8', note: '#ccdfd2', grid: '#376052',
+    guide: '#49705e', border: '#91aa97', fog: '#0d291f', memory: '#14362b', lead: '#183f34',
+    wall: '#3e6153', ray: '#ffe183', warm: '#ffbd7e', radio: '#a4e6df', alert: '#ffac96',
+    shade: 'rgba(255,225,131,.11)', font: '"Segoe Print", "KaiTi", cursive',
+  },
+};
+
+function themeName() {
+  const id = globalThis.document?.documentElement?.dataset?.theme;
+  return id === 'book' || id === 'chalk' ? id : 'lab';
+}
+
 export class MapRenderer {
-  constructor(canvas, wrapEl) {
+  constructor(canvas, wrapEl, { fitBoard = false } = {}) {
     this.canvas = canvas;
+    this.fitBoard = fitBoard;
+    this.showAimPreview = true;
+    this.showNormals = true;
+    this.theme = themeName();
+    this.ink = PALETTES[this.theme];
     this.wrapEl = wrapEl;
     this.ctx = canvas.getContext('2d');
     this.cellSize = 30;
@@ -38,9 +69,7 @@ export class MapRenderer {
     this.simCenterAimPreview = null;
     this.simCenterAimBandId = 'visible';
     this.showClassicAimPreview = false;
-    this._minimapCache = null;
-    this._minimapCacheKey = '';
-    this._physicsSim = false;
+    this._impactLabels = new Map();
     this._displayTime = 0;
     this._viewportW = 0;
     this._viewportH = 0;
@@ -73,6 +102,11 @@ export class MapRenderer {
   resetUserZoom() {
     this.userZoom = 1;
     this.userPan = { x: 0, y: 0 };
+  }
+
+  fitToBoard() {
+    this._resizeViewport();
+    if (this._fitZoom) this.userZoom = this._fitZoom;
   }
 
   resetUserPan() {
@@ -291,13 +325,15 @@ export class MapRenderer {
   destroy() {
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
+    if (this._onWindowResize) window.removeEventListener('resize', this._onWindowResize);
+    this._onWindowResize = null;
   }
 
   _measureWrap() {
     if (!this.wrapEl) return { w: 1, h: 1 };
     const rect = this.wrapEl.getBoundingClientRect();
-    let w = Math.floor(rect.width);
-    let h = Math.floor(rect.height);
+    let w = Math.round(rect.width);
+    let h = Math.round(rect.height);
     if (w < 2 || h < 2) {
       w = Math.max(w, this.wrapEl.clientWidth | 0);
       h = Math.max(h, this.wrapEl.clientHeight | 0);
@@ -310,6 +346,12 @@ export class MapRenderer {
     const { w, h } = this._measureWrap();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (w === this._viewportW && h === this._viewportH && dpr === this._dpr) return;
+    if (this.fitBoard && w > 1 && h > 1) {
+      const ratio = this._fitZoom ? this.userZoom / this._fitZoom : 1;
+      const fit = Math.min(w, h) * 0.84 / (this.gridSize * this.cellSize);
+      this._fitZoom = Math.max(this.userZoomMin, Math.min(this.userZoomMax, fit));
+      this.userZoom = Math.max(this.userZoomMin, Math.min(this.userZoomMax, ratio * this._fitZoom));
+    }
 
     this._viewportW = w;
     this._viewportH = h;
@@ -368,6 +410,12 @@ export class MapRenderer {
 
   render(game, localPlayerIdx, displayTime = 0, opts = {}) {
     if (!game) return;
+    if (this._lastGame !== game) {
+      this._lastGame = game;
+      this._impactLabels.clear();
+      this._minimapCacheKey = '';
+      this._smoothAngles = {};
+    }
     const forceSeeAll = !!opts.forceSeeAll;
     this._displayTime = displayTime;
     this._resizeViewport();
@@ -378,37 +426,56 @@ export class MapRenderer {
     const gs = game.gridSize;
     const { w: vw, h: vh } = this._viewSize();
 
-    const seeCache = new Map();
+    const compact = (globalThis.window?.innerWidth ?? vw) <= 768 || (globalThis.window?.innerHeight ?? vh) <= 500;
+    const theme = themeName();
+    if (theme !== this.theme) {
+      this.theme = theme;
+      this.ink = PALETTES[theme];
+      this._minimapCacheKey = '';
+    }
+    const zoom = this.camera.zoom;
+    const halfW = vw / zoom / 2;
+    const halfH = vh / zoom / 2;
+    const minGx = Math.max(0, Math.floor((this.camera.x - halfW) / cs) - 1);
+    const maxGx = Math.min(gs - 1, Math.ceil((this.camera.x + halfW) / cs) + 1);
+    const minGy = Math.max(0, Math.floor((this.camera.y - halfH) / cs) - 1);
+    const maxGy = Math.min(gs - 1, Math.ceil((this.camera.y + halfH) / cs) + 1);
+    const stride = Math.max(0, maxGx - minGx + 1);
+    const viewCells = stride * Math.max(0, maxGy - minGy + 1);
+    if (!this._visionCache || this._visionCache.length < viewCells) {
+      this._visionCache = new Uint8Array(viewCells);
+    }
+    const seeCache = this._visionCache;
+    seeCache.fill(0, 0, viewCells);
     const canSee = (gx, gy) => {
       if (forceSeeAll) return true;
-      const k = gx * 100000 + gy;
-      if (seeCache.has(k)) return seeCache.get(k);
-      const v = game.canSee(localPlayerIdx, gx, gy);
-      seeCache.set(k, v);
-      return v;
+      if (gx < minGx || gx > maxGx || gy < minGy || gy > maxGy) {
+        return game.canSee(localPlayerIdx, gx, gy);
+      }
+      const k = (gy - minGy) * stride + gx - minGx;
+      if (!seeCache[k]) seeCache[k] = game.canSee(localPlayerIdx, gx, gy) ? 2 : 1;
+      return seeCache[k] === 2;
     };
 
     const sim = game.isSimulation?.();
-    this._physicsSim = !!sim;
     this._localAttackSlots = new Map(
       (game.getOwnedAttackTowers?.(localPlayerIdx) || []).map((t) => [t.key, t.slot]),
     );
 
-    ctx.fillStyle = sim ? '#ffffff' : '#000';
+    const size = gs * cs;
+    ctx.fillStyle = this.fitBoard ? this.ink.paper : this.ink.outside;
     ctx.fillRect(0, 0, vw, vh);
-
     ctx.save();
     ctx.translate(vw / 2, vh / 2);
     ctx.scale(this.camera.zoom, this.camera.zoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    const viewWorldR = Math.max(vw, vh) / this.camera.zoom / 2 + cs * 2;
-    const minGx = Math.max(0, Math.floor((this.camera.x - viewWorldR) / cs));
-    const maxGx = Math.min(gs - 1, Math.ceil((this.camera.x + viewWorldR) / cs));
-    const minGy = Math.max(0, Math.floor((this.camera.y - viewWorldR) / cs));
-    const maxGy = Math.min(gs - 1, Math.ceil((this.camera.y + viewWorldR) / cs));
-
-    this._drawVisionGrid(ctx, minGx, maxGx, minGy, maxGy, cs, canSee, sim);
+    const local = game.players[localPlayerIdx];
+    const pos = local?.alive ? game.getActiveTowerPos(localPlayerIdx) : null;
+    const explored = (x, y) => game.isExplored?.(localPlayerIdx, x, y);
+    const visible = this._drawVisionGrid(ctx, minGx, maxGx, minGy, maxGy, cs, canSee, explored);
+    ctx.save();
+    ctx.clip(visible);
     if (mediumDistributionActive(game.mediumDistribution)) {
       this._drawMediumRegions(ctx, game, minGx, maxGx, minGy, maxGy, cs, canSee);
     }
@@ -420,14 +487,17 @@ export class MapRenderer {
         const midGy = Math.round((el.y1 + el.y2) / 2);
         if (canSee(midGx, midGy)) this._drawSimOptic(el, cs, game);
       });
-      if (this.simBuildPreview) this._drawSimBuildPreview(this.simBuildPreview, cs);
     }
-
+    if (this.fitBoard) {
+      const shot = game.activeRays?.find((ray) => ray.path?.length > 1);
+      this._diagramPath = shot?.path ?? (this.showAimPreview && local?.alive ? this.classicAimPreview : null);
+      if (this._diagramPath?.length > 1) this._traceDiagram(this._diagramPath, cs, game, !!shot);
+    }
     for (let gy = minGy; gy <= maxGy; gy++) {
       for (let gx = minGx; gx <= maxGx; gx++) {
         if (!canSee(gx, gy)) continue;
         const el = game.cells[`${gx},${gy}`];
-        if (el) this._drawElement(el, cs, game, localPlayerIdx);
+        if (el) this._drawElement(el, cs, game, localPlayerIdx, minGy);
       }
     }
 
@@ -439,50 +509,30 @@ export class MapRenderer {
       if (!p?.alive) return;
       if (!canSee(p.towerX, p.towerY)) return;
       const isControlled = i === localPlayerIdx;
-      const onAttack = isControlled && p.activeTower?.type === 'attack' && p.activeTower.key;
-      if (onAttack) {
-        this._drawTower(p.towerX, p.towerY, 0, cs, p.color, 'P' + (i + 1), false, false);
-        const atkEl = game.cells[p.activeTower.key];
-        if (atkEl) {
-          const atkAngle = isControlled
-            ? (atkEl.angle ?? 0)
-            : this._smoothAngle(`remote-atk-${i}-${p.activeTower.key}`, atkEl.angle ?? 0);
-          const slot = isControlled ? this._localAttackSlots?.get(p.activeTower.key) : null;
-          const label = slot != null ? String(slot) : '⚔';
-          this._drawTower(atkEl.x, atkEl.y, atkAngle, cs, p.color, label, true, true);
-        }
-      } else {
-        const angle = isControlled
-          ? p.angle
-          : this._smoothAngle(`remote-main-${i}`, p.angle);
-        this._drawTower(p.towerX, p.towerY, angle, cs, p.color, 'P' + (i + 1), isControlled, true);
+      const active = isControlled && p.activeTower?.type !== 'attack';
+      const angle = isControlled ? p.angle : this._smoothAngle(`remote-main-${i}`, p.angle);
+      this._drawTower(p.towerX, p.towerY, p.gammaCharge?.angle ?? angle, cs, p.color, 'P' + (i + 1), active, true);
+      if (p.gammaCharge) {
+        this._drawCharge(p.towerX, p.towerY, cs, p.gammaCharge.until, true);
       }
     });
 
-    const local = game.players[localPlayerIdx];
-    if (local?.alive) {
-      const pos = game.getActiveTowerPos(localPlayerIdx);
+    if (pos && !forceSeeAll && !this.fitBoard) {
       const cx = (pos.x + 0.5) * cs;
       const cy = (pos.y + 0.5) * cs;
       const r = game.visibilityRange * cs;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(88,166,255,0.2)';
-      ctx.lineWidth = 1.5 / this.camera.zoom;
+      ctx.strokeStyle = this.ink.guide;
+      ctx.lineWidth = 1 / zoom;
+      ctx.setLineDash([4 / zoom, 5 / zoom]);
       ctx.stroke();
+      ctx.setLineDash([]);
     }
 
-    this.pulsePhase += 0.08;
+    this.pulsePhase = displayTime * 4;
 
-    for (let gy = minGy; gy <= maxGy; gy++) {
-      for (let gx = minGx; gx <= maxGx; gx++) {
-        if (canSee(gx, gy)) continue;
-        ctx.fillStyle = sim ? '#ffffff' : 'rgba(0,0,0,0.92)';
-        ctx.fillRect(gx * cs, gy * cs, cs, cs);
-      }
-    }
-
-    (game.activeRays || []).forEach((ray) => this._drawRay(ray, cs));
+    if (!this.fitBoard) (game.activeRays || []).forEach((ray) => this._drawRay(ray, cs));
     (game.activeSoundWaves || []).forEach((wave) => {
       if (wave.active) this._drawSoundWave(wave, cs, displayTime);
     });
@@ -491,23 +541,25 @@ export class MapRenderer {
       this._drawBeamAimPreview(this.beamAimPreview, cs);
     }
 
-    if (this.showClassicAimPreview && this.classicAimPreview?.length > 1 && local?.alive) {
+    if (!this.fitBoard && this.showClassicAimPreview && this.classicAimPreview?.length > 1 && local?.alive) {
       this._drawClassicAimPreview(this.classicAimPreview, cs, this.classicAimPreviewStyle);
     }
 
-    if (!sim) {
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5 / this.camera.zoom;
-      ctx.strokeRect(0, 0, gs * cs, gs * cs);
-    }
+    ctx.restore();
+    this._drawImpacts(game.activeRays, cs, canSee);
+    this._drawBoardFrame(ctx, size, cs, 1 / zoom);
+    if (sim && this.simBuildPreview) this._drawSimBuildPreview(this.simBuildPreview, cs);
 
+    if (this.selectedOptics && !canSee(this.selectedOptics.x, this.selectedOptics.y)) {
+      this.selectedOptics = null;
+    }
     if (sim && this.selectedSimOptics && game.simulationSettings?.showFoci !== false) {
       getFocalPoints(this.selectedSimOptics).forEach((fp) => {
         this._drawSimFocalPoint(ctx, cs, fp);
       });
     } else if (!sim && this.selectedOptics?.type === 'lens') {
       const el = game.cells[`${this.selectedOptics.x},${this.selectedOptics.y}`];
-      if (el?.type === 'lens' && canSee(this.selectedOptics.x, this.selectedOptics.y)) {
+      if (el?.type === 'lens') {
         const focal = el.focal ?? this.selectedOptics.focal ?? 5;
         this._drawFocusCircle(ctx, cs, this.selectedOptics.x, this.selectedOptics.y, focal, true);
       } else {
@@ -521,14 +573,18 @@ export class MapRenderer {
 
     ctx.restore();
 
-    if (!sim && game.isClassic?.()) {
-      this._drawMinimap(ctx, game, localPlayerIdx, vw, vh, forceSeeAll);
+    if (!this.fitBoard && !sim && game.isClassic?.()) {
+      this._drawMinimap(ctx, game, localPlayerIdx, vw, vh, forceSeeAll, compact);
+    } else {
+      this._minimapBounds = null;
     }
 
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    if (this.theme === 'chalk' && !this.fitBoard) this._drawGrain(ctx, vw, vh);
+    if (compact || this.fitBoard) return;
+    ctx.fillStyle = this.ink.note;
     ctx.font = '11px sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`缩放 ${Math.round(this.userZoom * 100)}%`, vw - 8, vh - 8);
+    ctx.fillText(`缩放 ${Math.round(this.userZoom * 100)}%`, vw - 282, vh - 11);
     ctx.textAlign = 'left';
     const sel = this.selectedSimOptics || this.selectedOptics;
     const selEl = this.selectedSimOptics
@@ -546,20 +602,122 @@ export class MapRenderer {
     } else if (selEl?.type === 'mirror') {
       hint = `平面镜 ${Math.round(selEl.angle ?? 0)}°${selEl.uvGrade ? ' · 已镀膜' : ' · 可升级镀膜'}`;
     }
-    ctx.fillText(hint, 8, vh - 8);
+    ctx.fillText(hint, 12, vh - 11, Math.max(80, vw - 282));
   }
 
-  _drawVisionGrid(ctx, minGx, maxGx, minGy, maxGy, cs, canSee, sim) {
-    ctx.lineWidth = (sim ? 0.75 : 1.0) / this.camera.zoom;
-    ctx.strokeStyle = sim ? '#e2e8f0' : 'rgba(255,255,255,0.45)';
+  // One fixed tile, not a fresh random image on each frame.
+  _drawGrain(ctx, w, h) {
+    if (!this._grain && globalThis.document?.createElement && ctx.createPattern) {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 160;
+      const ink = tile.getContext('2d');
+      if (!ink.createImageData) return;
+      const image = ink.createImageData(160, 160);
+      let seed = 144;
+      for (let n = 0; n < image.data.length; n += 4) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const value = seed & 0x1000000 ? 255 : 0;
+        image.data[n] = image.data[n + 1] = image.data[n + 2] = value;
+        image.data[n + 3] = seed >>> 28;
+      }
+      ink.putImageData(image, 0, 0);
+      this._grain = ctx.createPattern(tile, 'repeat');
+    }
+    if (!this._grain) return;
+    ctx.save();
+    ctx.globalAlpha = 0.62;
+    ctx.fillStyle = this._grain;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+
+  _drawBoardFrame(ctx, size, cs, px) {
+    ctx.save();
+    ctx.strokeStyle = this.ink.border;
+    ctx.lineWidth = px;
+    ctx.strokeRect(0, 0, size, size);
+    if (this.fitBoard && this.theme === 'lab' && cs / px > 12) {
+      const fontSize = Math.min(16, Math.max(10, cs / px * 0.30));
+      ctx.fillStyle = this.ink.ink;
+      ctx.strokeStyle = this.ink.note;
+      ctx.font = `${fontSize * px}px ${this.ink.font}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.beginPath();
+      for (let i = 0; i < this.gridSize; i++) {
+        const c = (i + 0.5) * cs;
+        ctx.moveTo(c, 0);
+        ctx.lineTo(c, -px * 5);
+        ctx.fillText(String(i), c, -px * (8 + fontSize * 0.5));
+        ctx.moveTo(0, c);
+        ctx.lineTo(-px * 5, c);
+        ctx.fillText(String(i), -px * (8 + fontSize * 0.55), c);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  _drawVisionGrid(ctx, minGx, maxGx, minGy, maxGy, cs, canSee, explored) {
+    const visible = new Path2D();
+    if (maxGx < minGx || maxGy < minGy) return visible;
+    const px = 1 / this.camera.zoom;
+    const x0 = minGx * cs, y0 = minGy * cs;
+    const x1 = (maxGx + 1) * cs, y1 = (maxGy + 1) * cs;
+    const memory = new Path2D();
+    let hasMemory = false;
+    // Merge adjacent cells into runs so one clip masks terrain, units and live beams.
     for (let gy = minGy; gy <= maxGy; gy++) {
-      for (let gx = minGx; gx <= maxGx; gx++) {
-        if (!canSee(gx, gy)) continue;
-        const x = gx * cs;
-        const y = gy * cs;
-        ctx.strokeRect(x, y, cs, cs);
+      let start = minGx;
+      let run = null;
+      for (let gx = minGx; gx <= maxGx + 1; gx++) {
+        const next = gx > maxGx ? null : canSee(gx, gy) ? visible : explored(gx, gy) ? memory : null;
+        if (run === next) continue;
+        if (run === memory) hasMemory = true;
+        if (run) run.rect(start * cs, gy * cs, (gx - start) * cs, cs);
+        start = gx;
+        run = next;
       }
     }
+
+    ctx.fillStyle = this.ink.fog;
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    const minor = new Path2D(), major = new Path2D();
+    for (let gx = minGx; gx <= maxGx + 1; gx++) {
+      const line = gx % 5 ? minor : major;
+      line.moveTo(gx * cs, y0);
+      line.lineTo(gx * cs, y1);
+    }
+    for (let gy = minGy; gy <= maxGy + 1; gy++) {
+      const line = gy % 5 ? minor : major;
+      line.moveTo(x0, gy * cs);
+      line.lineTo(x1, gy * cs);
+    }
+    ctx.lineWidth = px;
+    ctx.strokeStyle = this.ink.guide;
+    ctx.stroke(major);
+    if (hasMemory) {
+      ctx.save();
+      ctx.clip(memory);
+      ctx.fillStyle = this.ink.memory;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.strokeStyle = this.ink.guide;
+      ctx.stroke(minor);
+      ctx.stroke(major);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.clip(visible);
+    ctx.fillStyle = this.ink.paper;
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    if (cs > 5 * px) {
+      ctx.strokeStyle = this.ink.grid;
+      ctx.stroke(minor);
+    }
+    ctx.strokeStyle = this.fitBoard ? this.ink.grid : this.ink.guide;
+    ctx.stroke(major);
+    ctx.restore();
+    return visible;
   }
 
   _drawMediumRegions(ctx, game, minGx, maxGx, minGy, maxGy, cs, canSee) {
@@ -584,8 +742,8 @@ export class MapRenderer {
       if (!isOwn && !isAlly && !canSee(el.x, el.y)) return;
       const r = fogTowerRadius(fogTowerLevel(el));
       const fill = isOwn || isAlly
-        ? 'rgba(148,163,184,0.14)'
-        : 'rgba(15,23,42,0.28)';
+        ? this.ink.shade
+        : 'rgba(142,75,52,0.18)';
       for (let gy = Math.max(minGy, el.y - r); gy <= Math.min(maxGy, el.y + r); gy++) {
         for (let gx = Math.max(minGx, el.x - r); gx <= Math.min(maxGx, el.x + r); gx++) {
           if (!cellInFogRadius(gx, gy, el.x, el.y, r)) continue;
@@ -599,7 +757,7 @@ export class MapRenderer {
         const cy = (el.y + 0.5) * cs;
         ctx.beginPath();
         ctx.arc(cx, cy, r * cs, 0, Math.PI * 2);
-        ctx.strokeStyle = isOwn || isAlly ? 'rgba(148,163,184,0.35)' : 'rgba(51,65,85,0.45)';
+        ctx.strokeStyle = isOwn || isAlly ? this.ink.radio : this.ink.alert;
         ctx.lineWidth = 1.2 / this.camera.zoom;
         ctx.setLineDash([5 / this.camera.zoom, 4 / this.camera.zoom]);
         ctx.stroke();
@@ -612,7 +770,9 @@ export class MapRenderer {
     const x = gx * cs;
     const y = gy * cs;
     ctx.save();
-    ctx.strokeStyle = 'rgba(167,139,250,0.95)';
+    ctx.fillStyle = this.ink.shade;
+    ctx.fillRect(x, y, cs, cs);
+    ctx.strokeStyle = this.ink.ray;
     ctx.lineWidth = 2.2 / this.camera.zoom;
     ctx.setLineDash([6 / this.camera.zoom, 4 / this.camera.zoom]);
     ctx.strokeRect(x + 1.5, y + 1.5, cs - 3, cs - 3);
@@ -620,23 +780,83 @@ export class MapRenderer {
     ctx.restore();
   }
 
+  // Render challenge optics from the actual cast. Never write the extended
+  // drawing endpoint (cell boundary to target centre) back to the game.
+  _traceDiagram(path, cs, game, fired) {
+    const ctx = this.ctx;
+    const px = 1 / this.camera.zoom;
+    const target = game.players[1];
+    const width = Math.max(1.7 * px, Math.min(3.5 * px, cs * 0.063));
+    ctx.save();
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.fillStyle = ctx.strokeStyle = this.ink.ray;
+    ctx.lineWidth = fired ? width * 1.5 : width;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+      if (length < 1e-6) continue;
+      let bx = b.x, by = b.y;
+      if (i === path.length - 1 && target && Math.floor(bx) === target.towerX && Math.floor(by) === target.towerY) {
+        const tx = target.towerX + 0.5 - bx, ty = target.towerY + 0.5 - by;
+        if (Math.abs(tx * dy - ty * dx) < 1e-5 * length && tx * dx + ty * dy > 0) {
+          bx += tx;
+          by += ty;
+        }
+      }
+      ctx.beginPath();
+      ctx.moveTo(a.x * cs, a.y * cs);
+      ctx.lineTo(bx * cs, by * cs);
+      ctx.stroke();
+      if (length > 1 && cs > 11 * px) {
+        this._drawLensEndArrow(ctx, (a.x + bx) * cs / 2, (a.y + by) * cs / 2, dx, dy, Math.min(cs * 0.25, 14 * px));
+      }
+    }
+    ctx.restore();
+  }
+
+  _drawIncidence(ctx, cs, px, segment, a, b) {
+    const { nx, ny } = segment;
+    const x = b.x * cs, y = b.y * cs;
+    // Orient this two-sided mirror's normal towards the incident half-plane.
+    const sign = a && (a.x - b.x) * nx + (a.y - b.y) * ny < 0 ? -1 : 1;
+    const normal = Math.atan2(sign * ny, sign * nx);
+    const delta = a ? Math.atan2(a.y - b.y, a.x - b.x) - normal : 0;
+    const angle = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const arm = cs * 0.68;
+    ctx.save();
+    ctx.strokeStyle = this.ink.note;
+    ctx.lineWidth = 1.15 * px;
+    ctx.setLineDash([4 * px, 4 * px]);
+    ctx.beginPath();
+    ctx.moveTo(x - nx * arm, y - ny * arm);
+    ctx.lineTo(x + nx * arm, y + ny * arm);
+    ctx.stroke();
+    if (cs > 23 * px && Math.abs(angle) > 0.045) {
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(x, y, cs * 0.39, normal - angle, normal + angle, angle < 0);
+      ctx.stroke();
+      const font = Math.min(16 * px, Math.max(10 * px, cs * 0.30));
+      ctx.font = `${font}px ${this.ink.font}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = this.ink.note;
+      const half = Math.abs(Math.cos(normal + angle / 2)) >= Math.abs(Math.cos(normal - angle / 2))
+        ? angle / 2 : -angle / 2;
+      const labelAngle = normal + half;
+      ctx.fillText(Math.round(Math.abs(angle) * 180 / Math.PI) + '°',
+        x + cs * 0.74 * Math.cos(labelAngle), y + cs * 0.74 * Math.sin(labelAngle));
+    }
+    ctx.restore();
+  }
+
   _drawClassicAimPreview(path, cs, style = 'classic') {
     if (!path || path.length < 2) return;
     const ctx = this.ctx;
     ctx.save();
-    if (style === 'gamma') {
-      ctx.strokeStyle = 'rgba(180,180,180,0.32)';
-      ctx.lineWidth = 1.0 / this.camera.zoom;
-    } else if (style === 'infrared') {
-      ctx.strokeStyle = 'rgba(255,130,70,0.88)';
-      ctx.lineWidth = 1.35 / this.camera.zoom;
-      ctx.shadowColor = 'rgba(255,130,70,0.45)';
-      ctx.shadowBlur = 4 / this.camera.zoom;
-    } else {
-      ctx.strokeStyle = 'rgba(165,243,252,0.32)';
-      ctx.lineWidth = 1.1 / this.camera.zoom;
-    }
-    ctx.lineJoin = 'miter';
+    ctx.strokeStyle = style === 'gamma' ? this.ink.ink : style === 'infrared' ? this.ink.warm : this.ink.ray;
+    ctx.lineWidth = 1.45 / this.camera.zoom;
     ctx.setLineDash([8 / this.camera.zoom, 5 / this.camera.zoom]);
     ctx.beginPath();
     ctx.moveTo(path[0].x * cs, path[0].y * cs);
@@ -644,16 +864,21 @@ export class MapRenderer {
       ctx.lineTo(path[i].x * cs, path[i].y * cs);
     }
     ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.shadowBlur = 0;
     ctx.restore();
+  }
+
+  _beamColor(bandId, energy) {
+    if (bandId === 'visible') return visibleColor(energy || 5);
+    if (bandId === 'radio') return this.ink.radio;
+    if (bandId === 'infrared') return this.ink.warm;
+    if (bandId === 'ultraviolet') return BANDS.ultraviolet.colorLeft;
+    return this.ink.ink;
   }
 
   _drawSimCenterAimPreview(path, cs, bandId = 'visible') {
     if (!path || path.length < 2) return;
     const ctx = this.ctx;
-    let color = BANDS[bandId]?.color || '#94a3b8';
-    if (bandId === 'visible') color = visibleColor(5);
+    const color = this._beamColor(bandId, 5);
     ctx.save();
     ctx.strokeStyle = color;
     ctx.globalAlpha = 0.32;
@@ -670,38 +895,44 @@ export class MapRenderer {
     ctx.restore();
   }
 
-  _drawMinimap(ctx, game, localPlayerIdx, vw, vh, forceSeeAll) {
+  _drawMinimap(ctx, game, localPlayerIdx, vw, vh, forceSeeAll, compact) {
     const gs = game.gridSize;
-    const mmSize = Math.min(140, Math.max(96, vw * 0.18));
-    const pad = 8;
-    const x0 = vw - mmSize - pad;
+    const mmSize = Math.round(compact
+      ? Math.max(50, Math.min(84, vw * 0.2, vh * 0.28))
+      : Math.min(138, Math.max(92, vw * 0.14)));
+    const pad = 12;
+    const x0 = compact ? pad : vw - mmSize - pad;
     const y0 = pad;
     const scale = mmSize / gs;
     const local = game.players[localPlayerIdx];
     const localTeam = local?.teamId;
-    const cacheKey = `${localPlayerIdx}|${forceSeeAll}|${Math.floor((game.gameTime ?? 0) * 4)}|${Object.keys(game.cells).length}`;
-
-    if (!this._minimapCache || this._minimapCacheKey !== cacheKey) {
-      const off = document.createElement('canvas');
-      off.width = mmSize + 8;
-      off.height = mmSize + 8;
+    const cacheKey = `${mmSize}|${gs}|${localPlayerIdx}|${forceSeeAll}|${Math.floor((game.gameTime ?? 0) * 4)}`;
+    if (this._minimapCacheKey !== cacheKey) {
+      const off = this._minimapCache ?? document.createElement('canvas');
+      if (off.width !== mmSize + 8) off.width = off.height = mmSize + 8;
       const octx = off.getContext('2d');
       const ox = 4;
       const oy = 4;
-
+      octx.clearRect(0, 0, off.width, off.height);
       const canSee = (gx, gy) => forceSeeAll || game.canSee(localPlayerIdx, gx, gy);
+      octx.fillStyle = this.ink.grid;
+      for (let i = 1; i < 4; i++) {
+        const xy = 4 + Math.round(mmSize * i / 4);
+        octx.fillRect(xy, 4, 1, mmSize);
+        octx.fillRect(4, xy, mmSize, 1);
+      }
 
       Object.values(game.cells).forEach((el) => {
-        if (!el || el.type === 'wall' || el.type === 'lead') return;
+        if (!el) return;
         if (!canSee(el.x, el.y)) return;
-        let color = '#64748b';
+        let color = el.type === 'beacon' ? this.ink.warm : this.ink.note;
         const ownerIdx = el.owner;
         if (ownerIdx != null && game.players[ownerIdx]) {
           const isAlly = ownerIdx === localPlayerIdx
             || game.players[ownerIdx].teamId === localTeam;
-          color = isAlly ? game.players[ownerIdx].color : '#ef4444';
+          color = isAlly ? game.players[ownerIdx].color : this.ink.alert;
         } else if (el.type === 'attack_tower') {
-          color = '#94a3b8';
+          color = this.ink.border;
         }
         octx.fillStyle = color;
         octx.fillRect(ox + el.x * scale, oy + el.y * scale, Math.max(1.5, scale), Math.max(1.5, scale));
@@ -710,13 +941,14 @@ export class MapRenderer {
       game.players.forEach((p, i) => {
         if (!p?.alive || !canSee(p.towerX, p.towerY)) return;
         const isAlly = i === localPlayerIdx || p.teamId === localTeam;
-        octx.fillStyle = isAlly ? p.color : '#ef4444';
-        octx.fillRect(
-          ox + p.towerX * scale - 1,
-          oy + p.towerY * scale - 1,
-          Math.max(3, scale * 1.2),
-          Math.max(3, scale * 1.2),
-        );
+        const cx = ox + (p.towerX + 0.5) * scale;
+        const cy = oy + (p.towerY + 0.5) * scale;
+        octx.fillStyle = isAlly ? p.color : this.ink.alert;
+        octx.strokeStyle = i === localPlayerIdx ? this.ink.ink : this.ink.paper;
+        octx.beginPath();
+        octx.arc(cx, cy, Math.max(2.5, scale * 0.7), 0, Math.PI * 2);
+        octx.fill();
+        octx.stroke();
       });
 
       this._minimapCache = off;
@@ -724,184 +956,230 @@ export class MapRenderer {
     }
 
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.72)';
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.fillStyle = this.ink.paper;
+    ctx.strokeStyle = this.ink.border;
     ctx.lineWidth = 1;
-    if (typeof ctx.roundRect === 'function') {
-      ctx.beginPath();
-      ctx.roundRect(x0 - 4, y0 - 4, mmSize + 8, mmSize + 8, 6);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.fillRect(x0 - 4, y0 - 4, mmSize + 8, mmSize + 8);
-      ctx.strokeRect(x0 - 4, y0 - 4, mmSize + 8, mmSize + 8);
-    }
+    ctx.fillRect(x0 - 4, y0 - 4, mmSize + 8, mmSize + 8);
+    ctx.strokeRect(x0 - 4, y0 - 4, mmSize + 8, mmSize + 8);
+    const ratio = scale / this.cellSize;
+    const width = vw * ratio / this.camera.zoom;
+    const height = vh * ratio / this.camera.zoom;
+    const sx = x0 + this.camera.x * ratio - width / 2;
+    const sy = y0 + this.camera.y * ratio - height / 2;
+    ctx.beginPath();
+    ctx.rect(x0, y0, mmSize, mmSize);
+    ctx.clip();
+    ctx.fillStyle = this.ink.shade;
+    ctx.fillRect(sx, sy, width, height);
+    ctx.strokeStyle = this.ink.ray;
+    ctx.strokeRect(sx, sy, width, height);
     ctx.drawImage(this._minimapCache, x0 - 4, y0 - 4);
     this._minimapBounds = { x0, y0, mmSize, scale, gs };
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.font = '10px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('小地图', x0, y0 - 6);
     ctx.restore();
   }
 
-  _drawElement(el, cs, game, localPlayerIdx) {
-    const x = el.x * cs;
-    const y = el.y * cs;
-    const cx = x + cs / 2;
-    const cy = y + cs / 2;
-    const pad = cs * 0.1;
+  _drawPlate(ctx, x, y, width, height, px, lead) {
+    ctx.fillStyle = lead ? this.ink.lead : this.ink.wall;
+    ctx.fillRect(x, y, width, height);
+    ctx.strokeStyle = lead ? this.ink.ink : this.ink.border;
+    ctx.lineWidth = px;
+    if (lead && this.theme !== 'lab' && width > 8 * px) {
+      const step = Math.max(4 * px, Math.min(12 * px, width / 4));
+      ctx.beginPath();
+      for (let d = step; d < height + width; d += step) {
+        const offset = this.theme === 'chalk' ? px * 0.65 * Math.sin(d * 2.3) : 0;
+        ctx.moveTo(x + Math.max(0, d - height), y + Math.min(d, height));
+        ctx.lineTo(x + Math.min(d + offset, width), y + Math.max(0, d + offset - width));
+      }
+      ctx.stroke();
+    }
+    if (this.theme === 'chalk' || (this.theme === 'book' && lead)) ctx.lineWidth = 1.65 * px;
+    ctx.strokeRect(x, y, width, height);
+  }
+
+  _drawMirror(ctx, el, cs, px, selected) {
+    const segment = getMirrorSegment(el);
+    if (!segment) return;
+    const { x1, y1, x2, y2, nx, ny } = segment;
+    const path = this._diagramPath;
+    let side = 1;
+    let reflected = false;
+    if (this.fitBoard && path) {
+      for (let i = 1; i < path.length - 1; i++) {
+        const a = path[i - 1], b = path[i];
+        if (Math.floor(b.x) !== el.x || Math.floor(b.y) !== el.y) continue;
+        side = (b.x - a.x) * nx + (b.y - a.y) * ny < 0 ? -1 : 1;
+        if (this.showNormals) this._drawIncidence(ctx, cs, px, segment, a, b);
+        reflected = true;
+      }
+    }
+    if (this.fitBoard && this.showNormals && !reflected) {
+      this._drawIncidence(ctx, cs, px, segment, null, { x: segment.cx, y: segment.cy });
+    }
+    const color = el.uvGrade ? this.ink.warm : this.ink.ink;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.min(4.5 * px, Math.max(1.5 * px, cs * 0.098));
+    ctx.beginPath();
+    ctx.moveTo(x1 * cs, y1 * cs);
+    ctx.lineTo(x2 * cs, y2 * cs);
+    ctx.stroke();
+    if (this.theme === 'book' && cs > 18 * px) {
+      // Hatch the back of a double-sided mirror, away from the incoming ray.
+      const hatch = Math.min(7 * px, 0.15 * cs);
+      ctx.lineWidth = 1.3 * px;
+      ctx.beginPath();
+      const count = Math.max(3, Math.round(cs / (8 * px)));
+      for (let k = 0; k < count; k++) {
+        const t = (k + 0.5) / count;
+        const x = (x1 + (x2 - x1) * t) * cs, y = (y1 + (y2 - y1) * t) * cs;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + hatch * (side * nx - ny * 0.55), y + hatch * (side * ny + nx * 0.55));
+      }
+      ctx.stroke();
+    }
+    if (!selected || (this.fitBoard && this.theme !== 'lab')) return;
+    const r = Math.min(4.5 * px, cs * 0.105);
+    ctx.fillStyle = this.ink.paper;
+    ctx.strokeStyle = this.ink.ray;
+    ctx.lineWidth = 1.7 * px;
+    for (const [x, y] of [[x1, y1], [x2, y2]]) {
+      ctx.fillRect(x * cs - r, y * cs - r, 2 * r, 2 * r);
+      ctx.strokeRect(x * cs - r, y * cs - r, 2 * r, 2 * r);
+    }
+  }
+
+  _drawElement(el, cs, game, localPlayerIdx, minGy = 0) {
     const ctx = this.ctx;
-    const local = game.players[localPlayerIdx];
-    const activeAttackKey = local?.activeTower?.type === 'attack' ? local.activeTower.key : null;
-    const elKey = `${el.x},${el.y}`;
+    const x = el.x * cs, y = el.y * cs;
+    const cx = x + cs / 2, cy = y + cs / 2;
+    const px = 1 / this.camera.zoom;
+    const detail = cs >= 16 * px;
+    const pad = cs * 0.065;
+    const side = cs - 2 * pad;
+    const owner = el.owner != null ? game.players[el.owner] : null;
+    const isSelected = (s) => s?.x === el.x && s?.y === el.y;
+    let selected = false;
 
     switch (el.type) {
       case 'wall':
-        ctx.fillStyle = '#444'; ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2); break;
-      case 'lead':
-        ctx.fillStyle = '#222'; ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
-        ctx.strokeStyle = '#555'; ctx.lineWidth = 1 / this.camera.zoom;
-        ctx.strokeRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2); break;
-      case 'mirror': {
-        const isSel = this.selectedOptics?.type === 'mirror'
-          && this.selectedOptics.x === el.x && this.selectedOptics.y === el.y;
-        const seg = getMirrorSegment(el);
-        ctx.strokeStyle = el.uvGrade ? '#fbbf24' : '#c0d8f0';
-        ctx.lineWidth = (el.uvGrade ? 4 : 3) / this.camera.zoom;
-        ctx.beginPath();
-        ctx.moveTo(seg.x1 * cs, seg.y1 * cs);
-        ctx.lineTo(seg.x2 * cs, seg.y2 * cs);
-        ctx.stroke();
-        if (isSel && !el.uvGrade) {
-          ctx.strokeStyle = 'rgba(165,243,252,0.7)';
-          ctx.lineWidth = 5 / this.camera.zoom;
-          ctx.beginPath();
-          ctx.moveTo(seg.x1 * cs, seg.y1 * cs);
-          ctx.lineTo(seg.x2 * cs, seg.y2 * cs);
-          ctx.stroke();
+      case 'lead': {
+        const lead = el.type === 'lead';
+        if (this.fitBoard && lead) {
+          const hasLead = (gy) => game.cells[`${el.x},${gy}`]?.type === 'lead';
+          if (el.y > minGy && hasLead(el.y - 1)) break;
+          let height = 1;
+          while (hasLead(el.y + height)) height++;
+          this._drawPlate(ctx, x, y, cs, height * cs, px, true);
+        } else {
+          this._drawPlate(ctx, x + pad, y + pad, side, side, px, lead);
         }
+        break;
+      }
+      case 'mirror': {
+        this._drawMirror(ctx, el, cs, px, isSelected(this.selectedOptics));
         break;
       }
       case 'lens': {
-        const isSel = this.selectedOptics?.type === 'lens'
-          && this.selectedOptics.x === el.x && this.selectedOptics.y === el.y;
-        ctx.strokeStyle = el.uvGrade ? '#fbbf24' : (isSel ? '#a5f3fc' : '#67e8f9');
-        ctx.lineWidth = (el.uvGrade ? 3 : isSel ? 3 : 2) / this.camera.zoom;
+        selected = isSelected(this.selectedOptics);
+        ctx.lineWidth = Math.min(2 * px, cs * 0.13);
+        ctx.strokeStyle = el.uvGrade ? this.ink.warm : this.ink.radio;
+        ctx.fillStyle = this.ink.shade;
         ctx.beginPath();
-        ctx.arc(cx, cy, cs * 0.28, 0, Math.PI * 2);
+        ctx.moveTo(cx, cy - 0.45 * cs);
+        ctx.quadraticCurveTo(cx + 0.32 * cs, cy, cx, cy + 0.45 * cs);
+        ctx.quadraticCurveTo(cx - 0.32 * cs, cy, cx, cy - 0.45 * cs);
+        ctx.fill();
         ctx.stroke();
-        if (el.uvGrade) {
-          ctx.fillStyle = 'rgba(251,191,36,0.22)';
-          ctx.fill();
-        } else if (isSel) {
-          ctx.fillStyle = 'rgba(103,232,249,0.15)';
-          ctx.fill();
-        }
         break;
       }
       case 'solar': {
-        const isSel = this.selectedSolar?.x === el.x && this.selectedSolar?.y === el.y;
-        if (isSel) {
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 2 / this.camera.zoom;
-          ctx.strokeRect(x + 1, y + 1, cs - 2, cs - 2);
-        }
-        ctx.fillStyle = '#fbbf2444';
-        ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
-        if (el.owner != null) {
-          const owner = game.players[el.owner];
+        selected = isSelected(this.selectedSolar);
+        ctx.fillStyle = this.ink.note;
+        ctx.fillRect(x + pad, y + pad, side, side);
+        if (detail) {
+          ctx.fillStyle = this.ink.paper;
+          ctx.fillRect(x + cs * 0.35, y + pad, px, side);
+          ctx.fillRect(x + cs * 0.65, y + pad, px, side);
+          ctx.fillRect(x + pad, cy, side, px);
           if (owner) {
-            const tag = 'P' + (el.owner + 1);
-            const tagW = Math.max(cs * 0.58, cs * 0.22 * tag.length);
-            const tagH = cs * 0.26;
-            const tagX = cx - tagW / 2;
-            const tagY = y + 1;
+            const tagH = Math.max(cs * 0.29, 10 * px);
             ctx.fillStyle = owner.color;
-            if (typeof ctx.roundRect === 'function') {
-              ctx.beginPath();
-              ctx.roundRect(tagX, tagY, tagW, tagH, 3 / this.camera.zoom);
-              ctx.fill();
-            } else {
-              ctx.fillRect(tagX, tagY, tagW, tagH);
-            }
-            ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-            ctx.lineWidth = 1 / this.camera.zoom;
-            ctx.stroke();
+            ctx.fillRect(x + pad, y + pad, side, tagH);
             ctx.fillStyle = '#fff';
-            ctx.font = `bold ${Math.max(9, cs * 0.19)}px sans-serif`;
+            ctx.font = `bold ${tagH * 0.85}px sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(tag, cx, tagY + tagH / 2);
+            ctx.fillText('P' + (el.owner + 1), cx, y + pad + tagH / 2);
           }
         }
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = `${cs * 0.32}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('☀', cx, cy + cs * 0.06);
+        ctx.fillStyle = this.ink.guide;
+        ctx.fillRect(x + pad, y + cs - pad - 2 * px, side, 2 * px);
+        ctx.fillStyle = this.ink.warm;
+        ctx.fillRect(x + pad, y + cs - pad - 2 * px, side * ((this._displayTime % 10) / 10), 2 * px);
         break;
       }
       case 'attack_tower': {
-        const owner = el.owner != null ? game.players[el.owner] : null;
-        const color = owner?.color ?? '#94a3b8';
-        const isActive = activeAttackKey === elKey;
-        const slot = this._localAttackSlots?.get(elKey);
-        const label = slot != null ? String(slot) : '⚔';
-        this._drawTower(el.x, el.y, el.angle || 0, cs, color, label, isActive, true);
+        const key = `${el.x},${el.y}`;
+        const active = game.players[localPlayerIdx]?.activeTower?.key === key;
+        const slot = this._localAttackSlots?.get(key);
+        const building = el.readyAt > this._displayTime;
+        const angle = active ? el.angle : this._smoothAngle('atk-' + key, el.angle ?? 0);
+        if (building) ctx.globalAlpha = 0.54;
+        this._drawTower(el.x, el.y, angle ?? 0, cs, owner?.color ?? this.ink.border, String(slot ?? 'T'), active, false);
+        if (building) {
+          ctx.globalAlpha = 1;
+          this._drawCharge(el.x, el.y, cs, el.readyAt, false);
+        }
         break;
       }
       case 'fog_tower': {
-        const owner = el.owner != null ? game.players[el.owner] : null;
-        const color = owner?.color ?? '#64748b';
-        const isSel = this.selectedFogTower?.x === el.x && this.selectedFogTower?.y === el.y;
-        const lv = fogTowerLevel(el);
-        const x = el.x * cs;
-        const y = el.y * cs;
-        const cx = x + cs / 2;
-        const cy = y + cs / 2;
-        if (isSel) {
-          ctx.strokeStyle = '#cbd5e1';
-          ctx.lineWidth = 2 / this.camera.zoom;
-          ctx.strokeRect(x + 1, y + 1, cs - 2, cs - 2);
-        }
-        ctx.fillStyle = color + '55';
+        selected = isSelected(this.selectedFogTower);
+        ctx.fillStyle = this.ink.paper;
+        ctx.strokeStyle = owner?.color ?? this.ink.note;
+        ctx.lineWidth = Math.min(2 * px, cs * 0.1);
         ctx.beginPath();
-        ctx.arc(cx, cy, cs * 0.32, 0, Math.PI * 2);
+        ctx.arc(cx, cy, cs * 0.34, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = isSel ? '#e2e8f0' : color;
-        ctx.lineWidth = (isSel ? 2 : 1.5) / this.camera.zoom;
         ctx.stroke();
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = `bold ${Math.max(8, cs * 0.2)}px sans-serif`;
+        if (detail) {
+          ctx.strokeStyle = this.ink.note;
+          ctx.lineWidth = 1.3 * px;
+          ctx.beginPath();
+          ctx.arc(cx, cy, cs * 0.45, -0.6, 0.6);
+          ctx.moveTo(cx - Math.cos(0.6) * cs * 0.45, cy + Math.sin(0.6) * cs * 0.45);
+          ctx.arc(cx, cy, cs * 0.45, Math.PI - 0.6, Math.PI + 0.6);
+          ctx.stroke();
+        }
+        ctx.fillStyle = this.ink.ink;
+        ctx.font = `bold ${cs * 0.43}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(String(lv), cx, cy);
+        ctx.fillText(String(fogTowerLevel(el)), cx, cy);
         break;
       }
-      case 'beacon':
-        this._drawBeacon({ x: el.x, y: el.y, ...game.beacons.find((b) => b.x === el.x && b.y === el.y) }, cs, null, game);
-        break;
+      default:
+        return;
     }
 
-    if (el.hp != null && el.maxHp && el.type !== 'mirror' && el.type !== 'lens' && el.type !== 'beacon') {
-      const ratio = Math.max(0, el.hp / el.maxHp);
-      ctx.fillStyle = ratio > 0.5 ? '#3fb950' : '#f85149';
-      ctx.fillRect(x + 2, y + cs - 7, (cs - 4) * ratio, 3);
+    if (selected) {
+      ctx.strokeStyle = this.ink.ray;
+      ctx.lineWidth = 1.75 * px;
+      ctx.strokeRect(x + px, y + px, cs - 2 * px, cs - 2 * px);
     }
-    if (el.type === 'solar') {
-      const prog = (this._displayTime % 10) / 10;
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.fillRect(x + 2, y + cs - 3, cs - 4, 2);
-      ctx.fillStyle = '#fbbf24';
-      ctx.fillRect(x + 2, y + cs - 3, (cs - 4) * prog, 2);
+    if (el.hp != null && el.hp < el.maxHp && el.type !== 'mirror' && el.type !== 'lens') {
+      const ratio = Math.max(0, el.hp / el.maxHp);
+      const barY = y + cs - pad - (el.type === 'solar' ? 5 : 2) * px;
+      ctx.fillStyle = this.ink.guide;
+      ctx.fillRect(x + pad, barY, side, 2 * px);
+      ctx.fillStyle = ratio > 0.5 ? this.ink.radio : this.ink.alert;
+      ctx.fillRect(x + pad, barY, side * ratio, 2 * px);
     }
   }
 
   _drawBeacon(b, cs, owner, game) {
     const cx = b.x * cs + cs / 2;
     const cy = b.y * cs + cs / 2;
-    const color = owner?.color || '#a855f7';
+    const color = owner?.color || this.ink.warm;
     this.ctx.strokeStyle = color;
     this.ctx.lineWidth = 1.5 / this.camera.zoom;
     this.ctx.beginPath();
@@ -919,7 +1197,7 @@ export class MapRenderer {
     const threshold = b.owner == null
       ? (b.activationThreshold ?? 10)
       : (b.lastCaptureEnergy ?? b.charge ?? b.activationThreshold ?? 10);
-    this.ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    this.ctx.fillStyle = this.ink.ink;
     this.ctx.font = `bold ${Math.max(9, cs * 0.22)}px sans-serif`;
     this.ctx.textAlign = 'center';
     this.ctx.textBaseline = 'bottom';
@@ -932,37 +1210,164 @@ export class MapRenderer {
     const focusR = focal * cs;
     ctx.beginPath();
     ctx.arc(lx, ly, focusR, 0, Math.PI * 2);
-    ctx.fillStyle = selected ? 'rgba(103, 232, 249, 0.12)' : 'rgba(103, 232, 249, 0.06)';
+    ctx.fillStyle = this.ink.shade;
     ctx.fill();
-    ctx.strokeStyle = selected ? '#67e8f9' : 'rgba(103, 232, 249, 0.5)';
+    ctx.strokeStyle = selected ? this.ink.radio : this.ink.note;
     ctx.lineWidth = (selected ? 2.5 : 1.5) / this.camera.zoom;
     ctx.setLineDash([6 / this.camera.zoom, 4 / this.camera.zoom]);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = '#67e8f9';
+    ctx.fillStyle = this.ink.radio;
     ctx.beginPath();
     ctx.arc(lx, ly, 3 / this.camera.zoom, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  _drawTower(gx, gy, angle, cs, color, label, active, showPointer = true) {
-    const cx = gx * cs + cs / 2;
-    const cy = gy * cs + cs / 2;
-    const ctx = this.ctx;
-    ctx.fillStyle = color + (active ? 'aa' : '55');
-    ctx.strokeStyle = color;
-    ctx.lineWidth = (active ? 3 : 2) / this.camera.zoom;
-    ctx.beginPath(); ctx.arc(cx, cy, cs * 0.32, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    if (showPointer) {
-      const rad = angle * Math.PI / 180;
-      ctx.beginPath(); ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(rad) * cs * 0.4, cy + Math.sin(rad) * cs * 0.4);
+  _drawSource(ctx, cs, px, label) {
+    const target = label === 'P2';
+    const chalk = this.theme === 'chalk';
+    const book = this.theme === 'book';
+    const circle = (radius) => {
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * cs, 0, Math.PI * 2);
+    };
+    ctx.strokeStyle = this.ink.ink;
+    ctx.lineWidth = Math.max(1.4 * px, cs * 0.048);
+    if (chalk || (target && !book)) {
+      ctx.fillStyle = this.ink.paper;
+      circle(chalk ? 0.19 : 0.24);
+      ctx.fill();
       ctx.stroke();
     }
-    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.max(10, cs * 0.22)}px sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, cx, cy);
+    ctx.fillStyle = chalk ? this.ink.ray : this.ink.ink;
+    circle(chalk ? 0.064 : 0.13);
+    if (target && this.theme === 'lab') ctx.stroke();
+    else ctx.fill();
+    if (cs < 15 * px) return;
+    const font = Math.max(11 * px, cs * (book ? 0.52 : chalk ? 0.45 : 0.38));
+    ctx.font = `${book ? 'italic bold' : chalk ? 'normal' : 'bold'} ${font}px ${this.ink.font}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = this.ink.ink;
+    ctx.strokeStyle = this.ink.paper;
+    ctx.lineWidth = 3 * px;
+    const x = cs * (target ? 0.63 : book ? -0.59 : 0);
+    const y = cs * (target || book ? -0.20 : -0.50);
+    const name = target ? 'P₂' : 'P₁';
+    ctx.strokeText(name, x, y);
+    ctx.fillText(name, x, y);
   }
+
+  _drawTower(gx, gy, angle, cs, color, label, active, main) {
+    const ctx = this.ctx;
+    const px = 1 / this.camera.zoom;
+    const cx = (gx + 0.5) * cs, cy = (gy + 0.5) * cs;
+    const r = cs * (main ? 0.4 : 0.33);
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (main && this.fitBoard) {
+      this._drawSource(ctx, cs, px, label);
+      ctx.restore();
+      return;
+    }
+    ctx.strokeStyle = color;
+    if (active) {
+      ctx.lineWidth = 1.5 * px;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 0.14 * cs, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = this.ink.paper;
+    ctx.lineWidth = Math.min(cs * 0.14, 2.5 * px);
+    ctx.beginPath();
+    if (main) ctx.arc(0, 0, r, 0, Math.PI * 2);
+    else ctx.rect(-r, -r, r * 2, r * 2);
+    ctx.fill();
+    ctx.stroke();
+    const rad = angle * Math.PI / 180;
+    const dx = Math.cos(rad), dy = Math.sin(rad);
+    ctx.fillStyle = color;
+    this._drawLensEndArrow(ctx, r * dx, r * dy, dx, dy, 0.35 * cs);
+    if (cs > 14 * px) {
+      ctx.fillStyle = this.ink.ink;
+      ctx.font = `bold ${Math.max(8 * px, cs * 0.38)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 0, 0, r * 1.6);
+    }
+    ctx.restore();
+  }
+
+  _drawCharge(gx, gy, cs, until, gamma) {
+    const ctx = this.ctx;
+    const px = 1 / this.camera.zoom;
+    const duration = gamma ? CLASSIC_RULES.GAMMA_CHARGE_SEC : CLASSIC_RULES.ATTACK_DEPLOY_SEC;
+    const progress = Math.max(0, Math.min(1, 1 - (until - this._displayTime) / duration));
+    const cx = (gx + 0.5) * cs, cy = (gy + 0.5) * cs;
+    const r = cs * (gamma ? 0.77 : 0.54);
+    const color = gamma ? this.ink.warm : this.ink.radio;
+    ctx.save();
+    ctx.strokeStyle = this.ink.guide;
+    ctx.lineWidth = 4 * px;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5 * px;
+    if (!gamma) ctx.setLineDash([4 * px, 2 * px]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI * (progress * 2 - 0.5));
+    ctx.stroke();
+    if (gamma) {
+      ctx.textAlign = 'center';
+      ctx.font = `bold ${11 * px}px sans-serif`;
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = color;
+      ctx.fillText('γ 蓄力', cx, cy - r - 4 * px);
+    }
+    ctx.restore();
+  }
+
+  _drawImpacts(rays, cs, canSee) {
+    if (!this._impactLabels.size && !rays?.length) return;
+    const now = performance.now();
+    for (const ray of rays || []) {
+      if (!ray.impacts?.length || this._impactLabels.has(ray.id)) continue;
+      const hits = ray.impacts.filter(hit => canSee(hit.x, hit.y));
+      this._impactLabels.set(ray.id, { at: now, hits });
+    }
+
+    const ctx = this.ctx;
+    const px = 1 / this.camera.zoom;
+    ctx.save();
+    ctx.font = `bold ${12 * px}px sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    for (const [id, entry] of this._impactLabels) {
+      const t = (now - entry.at) / 950;
+      if (t >= 1) {
+        this._impactLabels.delete(id);
+        continue;
+      }
+      ctx.globalAlpha = Math.min(1, (1 - t) * 3);
+      for (const hit of entry.hits) {
+        if (!canSee(hit.x, hit.y)) continue;
+        const cx = (hit.x + 0.5) * cs, cy = (hit.y + 0.5) * cs;
+        const color = hit.blocked ? this.ink.warm : hit.crit ? this.ink.ray : this.ink.alert;
+        if (cs < 13 * px && !hit.crit && !hit.blocked) continue;
+        const label = hit.blocked ? '铅板阻挡' : `${hit.crit ? '聚焦 ' : ''}-${hit.damage}`;
+        const y = cy - cs * 0.45 - (9 + t * 18) * px;
+        ctx.strokeStyle = this.ink.paper;
+        ctx.lineWidth = 3.5 * px;
+        ctx.strokeText(label, cx, y);
+        ctx.fillStyle = color;
+        ctx.fillText(label, cx, y);
+      }
+    }
+    ctx.restore();
+  }
+
 
   _drawRay(ray, cs) {
     if (ray.simulation && ray.beamPolygon?.length && ray.bandId !== 'gamma') {
@@ -975,17 +1380,15 @@ export class MapRenderer {
     const w = (band?.width ?? 2) / this.camera.zoom;
     const pulse = band?.pulse ? (1 + Math.sin(this.pulsePhase * 3) * 0.3) : 1;
 
+    ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    const drawPath = () => {
-      ray.path.forEach((pt, i) => {
-        const px = pt.x * cs, py = pt.y * cs;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-    };
-
+    const path = new Path2D();
+    ray.path.forEach((pt, i) => {
+      if (i === 0) path.moveTo(pt.x * cs, pt.y * cs);
+      else path.lineTo(pt.x * cs, pt.y * cs);
+    });
     if (ray.bandId === 'ultraviolet') {
       ctx.lineWidth = w * pulse;
       for (let i = 1; i < ray.path.length; i++) {
@@ -1000,53 +1403,49 @@ export class MapRenderer {
         ctx.stroke();
       }
     } else if (ray.bandId === 'visible') {
+      // The spectrum includes yellow and cyan, so outline it on light paper.
+      if (this.theme !== 'chalk') {
+        ctx.strokeStyle = this.ink.note;
+        ctx.lineWidth = w + 1.25 / this.camera.zoom;
+        ctx.stroke(path);
+      }
       for (let i = 1; i < ray.path.length; i++) {
         const a = ray.path[i - 1];
         const b = ray.path[i];
         const crit = !!(a.crit || b.crit);
         ctx.lineWidth = crit ? w * 1.5 : w;
         ctx.strokeStyle = visibleColor(ray.energy || 5, crit);
-        if (crit) {
-          ctx.shadowColor = visibleColor(ray.energy || 5, true);
-          ctx.shadowBlur = 12 / this.camera.zoom;
-        }
         ctx.beginPath();
         ctx.moveTo(a.x * cs, a.y * cs);
         ctx.lineTo(b.x * cs, b.y * cs);
         ctx.stroke();
-        ctx.shadowBlur = 0;
       }
     } else if (ray.bandId === 'gamma') {
       ctx.lineWidth = w * pulse;
-      const stroke = this._physicsSim ? '#0f172a' : '#fff';
-      ctx.strokeStyle = stroke;
-      ctx.shadowColor = this._physicsSim ? 'rgba(15, 23, 42, 0.45)' : '#fff';
-      ctx.shadowBlur = 10 / this.camera.zoom;
-      ctx.beginPath(); drawPath(); ctx.stroke();
-      ctx.shadowBlur = 0;
+      ctx.strokeStyle = this.ink.ink;
+      ctx.stroke(path);
     } else if (ray.bandId === 'sound') {
       ctx.lineWidth = w;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = this.ink.note;
       ctx.globalAlpha = 0.92;
-      ctx.beginPath(); drawPath(); ctx.stroke();
+      ctx.stroke(path);
       ctx.globalAlpha = 1;
     } else if (ray.bandId === 'radio') {
-      ctx.lineWidth = w;
-      ctx.strokeStyle = band.color;
-      ctx.globalAlpha = 0.95;
-      ctx.beginPath(); drawPath(); ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.lineWidth = w * 2;
+      ctx.strokeStyle = this.ink.radio;
+      ctx.setLineDash([5 / this.camera.zoom, 3 / this.camera.zoom]);
+      ctx.stroke(path);
+      ctx.setLineDash([]);
     } else if (ray.bandId === 'infrared') {
-      ctx.lineWidth = w;
-      ctx.strokeStyle = band.color;
-      ctx.globalAlpha = 0.85;
-      ctx.beginPath(); drawPath(); ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.lineWidth = w * 2;
+      ctx.strokeStyle = this.ink.warm;
+      ctx.stroke(path);
     } else {
       ctx.lineWidth = w;
-      ctx.strokeStyle = band?.color || '#fff';
-      ctx.beginPath(); drawPath(); ctx.stroke();
+      ctx.strokeStyle = band?.color || this.ink.ink;
+      ctx.stroke(path);
     }
+    ctx.restore();
   }
 
   _drawSoundWave(wave, cs, gameTime = 0) {
@@ -1055,13 +1454,11 @@ export class MapRenderer {
     const ctx = this.ctx;
     const band = BANDS.sound;
     ctx.save();
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = this.ink.note;
     ctx.lineWidth = (band?.width ?? 2.2) / this.camera.zoom;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.globalAlpha = 0.9;
-    ctx.shadowColor = 'rgba(255,255,255,0.55)';
-    ctx.shadowBlur = 6 / this.camera.zoom;
     ctx.beginPath();
     pts.forEach((p, i) => {
       const px = p.x * cs;
@@ -1074,7 +1471,6 @@ export class MapRenderer {
   }
 
   _drawSimulationBeam(ray, cs) {
-    const band = BANDS[ray.bandId];
     const ctx = this.ctx;
     const poly = ray.beamPolygon;
     if (!poly?.length) return;
@@ -1093,9 +1489,7 @@ export class MapRenderer {
     });
     ctx.closePath();
 
-    let fillStyle = band?.color || '#64748b';
-    if (ray.bandId === 'visible') fillStyle = visibleColor(ray.energy || 5);
-    else if (ray.bandId === 'ultraviolet') fillStyle = band.colorLeft || '#8b5cf6';
+    const fillStyle = this._beamColor(ray.bandId, ray.energy);
 
     ctx.fillStyle = fillStyle;
     ctx.globalAlpha = fillAlpha;
@@ -1111,8 +1505,7 @@ export class MapRenderer {
     const ctx = this.ctx;
     const bandId = preview.bandId || 'visible';
     const energy = preview.energy || 5;
-    let color = BANDS[bandId]?.color || '#94a3b8';
-    if (bandId === 'visible') color = visibleColor(energy);
+    const color = this._beamColor(bandId, energy);
 
     ctx.save();
 
@@ -1127,9 +1520,9 @@ export class MapRenderer {
       });
       ctx.closePath();
       ctx.fillStyle = color;
-      ctx.globalAlpha = 0.05;
+      ctx.globalAlpha = 0.1;
       ctx.fill();
-      ctx.globalAlpha = 0.14;
+      ctx.globalAlpha = 0.38;
       ctx.strokeStyle = color;
       ctx.lineWidth = 0.75 / this.camera.zoom;
       ctx.stroke();
@@ -1148,9 +1541,9 @@ export class MapRenderer {
       ctx.arc(cx, cy, len * cs, upper, lower, false);
       ctx.closePath();
       ctx.fillStyle = color;
-      ctx.globalAlpha = 0.05;
+      ctx.globalAlpha = 0.1;
       ctx.fill();
-      ctx.globalAlpha = 0.14;
+      ctx.globalAlpha = 0.38;
       ctx.strokeStyle = color;
       ctx.lineWidth = 0.75 / this.camera.zoom;
       ctx.stroke();
@@ -1167,7 +1560,7 @@ export class MapRenderer {
     const y2 = el.y2 * cs;
     const sel = this.selectedSimOptics?.id === el.id;
     const isMirror = el.type === 'sim_mirror';
-    const color = el.uvGrade ? '#b45309' : (isMirror ? '#1e293b' : '#0369a1');
+    const color = el.uvGrade ? this.ink.warm : (isMirror ? this.ink.ink : this.ink.radio);
     ctx.strokeStyle = color;
     ctx.lineWidth = (sel ? 3 : 2) / this.camera.zoom;
     ctx.beginPath();
@@ -1184,7 +1577,7 @@ export class MapRenderer {
     const ny = ax / al;
 
     if (el.uvGrade) {
-      ctx.strokeStyle = '#d97706';
+      ctx.strokeStyle = this.ink.warm;
       ctx.lineWidth = (sel ? 4 : 3) / this.camera.zoom;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
@@ -1198,14 +1591,14 @@ export class MapRenderer {
       // 凸透镜：轴线朝外；凹透镜：轴线朝内（物理符号画法）
       const outward = el.type === 'sim_lens_convex';
       const arrowLen = Math.min(cs * 0.28, al * 0.22);
-      ctx.fillStyle = el.uvGrade ? '#d97706' : color;
+      ctx.fillStyle = el.uvGrade ? this.ink.warm : color;
       this._drawLensEndArrow(ctx, x1, y1, outward ? -tx : tx, outward ? -ty : ty, arrowLen);
       this._drawLensEndArrow(ctx, x2, y2, outward ? tx : -tx, outward ? ty : -ty, arrowLen);
     }
 
     if (game.simulationSettings?.showNormals) {
       ctx.setLineDash([4 / this.camera.zoom, 3 / this.camera.zoom]);
-      ctx.strokeStyle = 'rgba(100,116,139,0.55)';
+      ctx.strokeStyle = this.ink.note;
       ctx.lineWidth = 1 / this.camera.zoom;
       ctx.beginPath();
       ctx.moveTo(mx - nx * cs * 0.45, my - ny * cs * 0.45);
@@ -1235,7 +1628,7 @@ export class MapRenderer {
   _drawSimFocalPoint(ctx, cs, fp) {
     const fx = fp.x * cs;
     const fy = fp.y * cs;
-    ctx.fillStyle = '#0891b2';
+    ctx.fillStyle = this.ink.radio;
     ctx.beginPath();
     ctx.arc(fx, fy, 3 / this.camera.zoom, 0, Math.PI * 2);
     ctx.fill();
@@ -1252,7 +1645,7 @@ export class MapRenderer {
     const x2 = (preview.x2 ?? preview.x1) * cs;
     const y2 = (preview.y2 ?? preview.y1) * cs;
     ctx.save();
-    ctx.strokeStyle = 'rgba(59,130,246,0.85)';
+    ctx.strokeStyle = this.ink.ray;
     ctx.lineWidth = 2 / z;
     ctx.setLineDash([5 / z, 4 / z]);
     ctx.beginPath();
@@ -1269,7 +1662,7 @@ export class MapRenderer {
         preview.x1, preview.y1, preview.x2, preview.y2,
         preview.focalPt.x, preview.focalPt.y,
       );
-      ctx.strokeStyle = 'rgba(8,145,178,0.7)';
+      ctx.strokeStyle = this.ink.radio;
       ctx.lineWidth = 1.5 / z;
       ctx.setLineDash([4 / z, 3 / z]);
       ctx.beginPath();
@@ -1277,7 +1670,7 @@ export class MapRenderer {
       ctx.lineTo(mx, my);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#0891b2';
+      ctx.fillStyle = this.ink.radio;
       ctx.beginPath();
       ctx.arc(fx, fy, 4 / z, 0, Math.PI * 2);
       ctx.fill();
